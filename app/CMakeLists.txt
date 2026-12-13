@@ -6,6 +6,7 @@ project(mt_test_mic)
 
 target_sources(app PRIVATE
   src/main.c
+  src/reconnect_policy.c
   src/codec_tone.c
   src/tone.c
   src/voice_over_hci.c

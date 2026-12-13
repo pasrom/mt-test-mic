@@ -52,6 +52,135 @@ config APP_HFP_HF_MSBC_OVER_HCI
 	  Offer mSBC in the codec negotiation and encode the uplink in the
 	  host when the link is transparent. The downlink is not decoded.
 
+menu "Reconnect to the bonded audio gateway"
+
+# With a stored bond, page the bonded peer, look up its Hands-Free
+# AG RFCOMM channel over SDP and open the service level connection,
+# retrying until it is up.
+#
+# After a boot or a lost link the peer is paged soon and often
+# (APP_AUTO_RECONNECT_RETRY_MS). After the peer closed the link it
+# is paged seldom (APP_AUTO_RECONNECT_SLOW_RETRY_MS), so that a
+# disconnect on the peer holds for a while and the device still
+# comes back by itself.
+#
+# The stored link key is never deleted. When the peer does not
+# take it, the device pages it rarely
+# (APP_AUTO_RECONNECT_AUTH_RETRY_MS) until the peer authenticates
+# or pairs again; a new pairing replaces the key.
+
+config APP_AUTO_RECONNECT_RETRY_MS
+	int "First delay between reconnect attempts in ms"
+	default 1000
+	help
+	  Used after a boot or a lost link. The delay doubles with every
+	  failed attempt, up to APP_AUTO_RECONNECT_RETRY_MAX_MS, and starts
+	  over once a service level connection was up.
+
+config APP_AUTO_RECONNECT_RETRY_MAX_MS
+	int "Longest delay between reconnect attempts in ms"
+	default 60000
+	help
+	  While it pages, the device does not page scan. With a peer that
+	  is off or out of range, the pauses are what lets it be found and
+	  paired.
+
+config APP_AUTO_RECONNECT_SLOW_RETRY_MS
+	int "First delay before paging a peer that closed the link, in ms"
+	default 30000
+	help
+	  Used after the peer closed the link (disconnected by its user,
+	  Bluetooth switched off, shut down) or refused a connection of
+	  ours. The delay doubles with every failed attempt, up to
+	  APP_AUTO_RECONNECT_SLOW_RETRY_MAX_MS.
+
+config APP_AUTO_RECONNECT_SLOW_RETRY_MAX_MS
+	int "Longest delay before paging a peer that closed the link, in ms"
+	default 300000
+
+config APP_AUTO_RECONNECT_AUTH_FAILURES
+	int "Unanswered authentications in a row before the paging gets rare"
+	default 2
+	range 1 255
+	help
+	  A peer that deleted the key may leave the authentication
+	  unanswered until the link times out, instead of reporting the
+	  key as missing. After this many failures in a row the peer is
+	  paged every APP_AUTO_RECONNECT_AUTH_RETRY_MS, until it
+	  authenticated, paired or opened a service level connection.
+
+config APP_AUTO_RECONNECT_AUTH_RETRY_MS
+	int "Delay before paging a peer that leaves the authentication unanswered, in ms"
+	default 300000
+	help
+	  Every attempt may put a dialog in front of the peer's user, and
+	  the peer may hold the link for 30 s. The attempts go on all the
+	  same: a peer that was asleep and a link that broke during the
+	  authentication fail in the same way as a peer without the key.
+
+config APP_AUTO_RECONNECT_AUTH_REFUSED_RETRY_MS
+	int "Delay before paging a peer that reported the link key as missing, in ms"
+	default 600000
+	help
+	  Used instead of APP_AUTO_RECONNECT_AUTH_RETRY_MS after the peer
+	  answered the authentication with "key missing" or
+	  "authentication failure".
+
+config APP_AUTO_RECONNECT_STEP_TIMEOUT_MS
+	int "Time for the peer to answer SDP or the HFP connect, in ms"
+	default 40000
+	help
+	  When the SDP request or the HFP connect of the reconnect is
+	  still pending after this time, the link is closed and the peer
+	  is paged again. Longer than the 30 s the controller waits for an
+	  LMP response, so that an unanswered authentication ends there.
+	  A link on which the authentication failed is closed after the
+	  same time, unless the peer authenticated or paired on it.
+
+config APP_AUTO_RECONNECT_CHECK_MS
+	int "Interval of the reconnect state check in ms"
+	default 10000
+	help
+	  The reconnect follows events from the Bluetooth callbacks through
+	  a queue. At this interval its state is compared with the
+	  connections the host reports and repaired, so that an event the
+	  queue had no room for is made up for within this time. The
+	  reason of a link end that is made up for is not known; it is
+	  handled as a lost link.
+
+config APP_AUTO_RECONNECT_RECHECK_MS
+	int "Delay before a difference found by the state check is acted on, in ms"
+	default 1000
+	help
+	  An event that is about to be queued looks like a difference. Only
+	  one that a second check finds again after this time is repaired.
+
+config APP_AUTO_RECONNECT_BOOT_DELAY_MS
+	int "Delay before the first page after boot in ms"
+	default 500
+	help
+	  Leaves a peer that is already paging this device the time to
+	  get through before the device pages it.
+
+config APP_AUTO_RECONNECT_THREAD_STACK_SIZE
+	int "Reconnect thread stack size"
+	default 3072
+
+config APP_AUTO_RECONNECT_THREAD_PRIO
+	int "Reconnect thread priority"
+	default 7
+
+config APP_AUTO_RECONNECT_PEER_GRACE_MS
+	int "Time left to the peer before the HF acts, in ms"
+	default 8000
+	help
+	  After the peer connected or the link was lost, wait this long
+	  before paging it or asking for the service level connection.
+	  Paging the peer while it pages us makes both attempts time out,
+	  which shows during pairing.
+
+endmenu
+
 config APP_CODEC_TONE_FREQ
 	int "Test tone frequency in Hz"
 	default 1000
