@@ -52,6 +52,13 @@ config APP_HFP_HF_MSBC_OVER_HCI
 	  Offer mSBC in the codec negotiation and encode the uplink in the
 	  host when the link is transparent. The downlink is not decoded.
 
+config APP_A2DP_SINK
+	bool "A2DP sink next to the hands-free unit"
+	depends on BT_A2DP_SINK
+	help
+	  Register an SBC sink, so that the peer also sees a headset that
+	  plays media. The media is counted and dropped.
+
 menu "Reconnect to the bonded audio gateway"
 
 # With a stored bond, page the bonded peer, look up its Hands-Free

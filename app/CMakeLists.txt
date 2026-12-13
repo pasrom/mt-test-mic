@@ -16,3 +16,4 @@ target_sources(app PRIVATE
   src/sco_fail.c
 )
 target_sources_ifdef(CONFIG_APP_HFP_HF_MSBC_OVER_HCI app PRIVATE src/msbc.c)
+target_sources_ifdef(CONFIG_APP_A2DP_SINK app PRIVATE src/a2dp_sink.c)

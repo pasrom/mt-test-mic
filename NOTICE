@@ -8,6 +8,8 @@ It builds on the following work, under the same license:
   Zephyr Project contributors. app/ started from the Zephyr hands-free sample
   samples/bluetooth/classic/handsfree (Copyright 2015-2016 Intel Corporation,
   Copyright 2025-2026 NXP); the files keep their original copyright headers.
+  The SDP record and the configuration request in app/src/a2dp_sink.c follow
+  the Zephyr sample samples/bluetooth/classic/a2dp_sink (Copyright 2024-2025 NXP).
 
 - app/src/msbc.c and app/src/msbc.h: the encoder half of the mSBC wrapper by
   Gang He (SiFli Technologies (Nanjing) Co., Ltd), proposed in Zephyr pull request

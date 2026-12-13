@@ -39,6 +39,9 @@ static const char *sco_codec = "down";
 #include "reconnect_policy.h"
 #include "sco_codec.h"
 #include "sco_fail.h"
+#if defined(CONFIG_APP_A2DP_SINK)
+#include "a2dp_sink.h"
+#endif
 
 /* Reconnect to the bonded AG: page it, find its RFCOMM channel, open the SLC.
  *
@@ -716,6 +719,17 @@ static void reconnect_forget(const struct reconnect_evt *evt)
 	printk("forget: %sbond deleted (err %d), waiting for a pairing\n", req, err);
 }
 
+/* Fields of the optional parts, appended to the status line so that the
+ * console prints one line, which the scripts can read as a whole.
+ */
+static void status_extra(char *buf, size_t size)
+{
+	buf[0] = '\0';
+#if defined(CONFIG_APP_A2DP_SINK)
+	a2dp_sink_status(buf + strlen(buf), size - strlen(buf));
+#endif
+}
+
 /* Audio links seen since boot and the last step that failed on one. Set by
  * the HFP callbacks, read by "status" as one copy under the scheduler lock.
  */
@@ -729,6 +743,7 @@ static void reconnect_status(const struct reconnect_evt *evt)
 	char fail[48];
 	char addr[BT_ADDR_STR_LEN];
 	char req[16];
+	char extra[192];
 
 	req_str(evt, req);
 	codec_tone_get(&tone);
@@ -743,17 +758,18 @@ static void reconnect_status(const struct reconnect_evt *evt)
 	fails = sco_fail;
 	k_sched_unlock();
 	(void)sco_fail_str(&fails, fail, sizeof(fail));
+	status_extra(extra, sizeof(extra));
 	bt_addr_to_str(&peer, addr, sizeof(addr));
 	printk("status: %sbond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
 	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u tx=%u fill=%u nobuf=%u tx_err=%u "
-	       "sco_seen=%u voice_fail=%s\n",
+	       "sco_seen=%u voice_fail=%s%s\n",
 	       req, have_bond ? "yes" : "no", have_bond ? addr : "-",
 	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
 	       page_mode_name[pol.page_mode], pol.auth_failures,
 	       sco_codec,
 	       codec_tone_rate(), tone.freq_hz, tone.amplitude, tone.muted ? 1U : 0U,
 	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U, tx.sent, tx.fill, tx.nobuf, tx.err,
-	       fails.seen, fail);
+	       fails.seen, fail, extra);
 }
 
 /* What the state check can find. */
@@ -1325,6 +1341,13 @@ static void bt_ready(int err)
 	}
 
 	printk("Bluetooth initialized\n");
+
+#if defined(CONFIG_APP_A2DP_SINK)
+	err = a2dp_sink_init();
+	if (err) {
+		printk("A2DP sink init failed (err %d)\n", err);
+	}
+#endif
 
 	err = bt_br_set_connectable(true, NULL);
 	if (err) {
