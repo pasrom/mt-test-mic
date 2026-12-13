@@ -10,6 +10,8 @@
 #   4. hard reset: the tone must be back within the bound (default 20 s)
 #   5. console: mute gives silence, tone 440 gives 440 Hz, a gap is silent
 #   6. forget and pair again on both sides, tone again
+# PREROLL=0.5 in the environment drops the first half second of each recording,
+# for a build with the A2DP sink (see record.sh).
 # Needs blueutil, ffmpeg and a Python with pyserial and numpy (see common.sh).
 set -eu
 . "$(dirname "$0")/common.sh"
