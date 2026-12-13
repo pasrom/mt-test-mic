@@ -15,10 +15,32 @@ mic cmd forget || exit 2
 # Unpair on the Mac only once the board holds neither the bond nor a link: a
 # page of the board that the Mac still answers would otherwise end up as a
 # link to a peer without a bond.
-i=0
-until mic cmd status 2> /dev/null | grep -q "bond=no peer=- link=down"; do
-	i=$((i + 1))
-	[ "$i" -ge 10 ] && { echo "the board still holds a link after forget" >&2; exit 2; }
+# One attempt per poll and 10 s in all, whether the board answers or not.
+# Firmware without request tags cannot tie an answer to its request, so a
+# line the serial path delivers again could pass for it: there, the state
+# must be seen on two polls in a row.
+errs=$(mktemp)
+trap 'rm -f "$errs"' EXIT
+deadline=$(($(date +%s) + 10))
+seen=0
+while true; do
+	if out=$(mic cmd --once status 2> "$errs"); then
+		state="still holds a link after forget"
+		if printf '%s\n' "$out" | grep -q "bond=no peer=- link=down"; then
+			grep -q "takes no request tag" "$errs" || break
+			[ "$seen" = 0 ] && cat "$errs" >&2
+			[ "$seen" = 1 ] && break
+			seen=1
+		else
+			seen=0
+		fi
+	else
+		# Also a port that is busy or gone: say what failed.
+		cat "$errs" >&2
+		state="does not answer after forget"
+		seen=0
+	fi
+	[ "$(date +%s)" -ge "$deadline" ] && { echo "the board $state" >&2; exit 2; }
 	sleep 1
 done
 blueutil --unpair "$MIC_ADDR" || true
