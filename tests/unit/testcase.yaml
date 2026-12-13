@@ -1,0 +1,16 @@
+common:
+  tags:
+    - mt_test_mic
+tests:
+  mt_test_mic.unit:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+  mt_test_mic.unit.asan:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ASAN=y

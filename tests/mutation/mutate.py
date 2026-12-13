@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Mutation check for the unit tests: change one line of the code under test at a
+time and see that the tests go red. Needs a Linux host that builds native_sim.
+
+  mutate.py [--only SUBSTRING] [--build-dir DIR]
+
+ZEPHYR_BASE must be set; libsbc must be a module of the workspace, or be given
+with ZEPHYR_EXTRA_MODULES. The host needs gcc with 32-bit support and ASAN.
+Every file is restored after each mutation. Exit 1 when a mutation survives
+(the tests stay green) or does not apply.
+"""
+
+import argparse
+import os
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SRC = "app/src/"
+
+# (test app, file, old text, new text). The old text must occur exactly once.
+MUTATIONS = [
+    # reconnect_policy.c
+    (
+        "unit",
+        "reconnect_policy.c",
+        "if (mode == p->page_mode) {\n\t\treturn;",
+        "if (false) {\n\t\treturn;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "(mode == RC_PAGE_SLOW) ? p->cfg->slow_retry_ms : p->cfg->retry_ms",
+        "p->cfg->retry_ms",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "page_mode_set(p, RC_PAGE_FAST);\n}",
+        "page_mode_set(p, RC_PAGE_SLOW);\n}",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\tp->page_mode = RC_PAGE_NONE;\n\tp->backoff_ms = p->cfg->retry_ms;\n}\n\n/* The pause",
+        "\tp->page_mode = RC_PAGE_NONE;\n}\n\n/* The pause",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "? p->cfg->slow_retry_max_ms",
+        "? p->cfg->retry_max_ms",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "return p->auth_refused ? p->cfg->auth_refused_retry_ms : p->cfg->auth_retry_ms;",
+        "return p->cfg->auth_retry_ms;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "p->backoff_ms = MIN(delay_ms * 2U, max_ms);",
+        "p->backoff_ms = MIN(delay_ms, max_ms);",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "if (p->page_mode == RC_PAGE_NONE) {\n\t\treturn RC_NONE;",
+        "if (false) {\n\t\treturn RC_NONE;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "MAX(p->cfg->peer_grace_ms, p->step_backoff_ms)",
+        "p->step_backoff_ms",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "MIN(p->step_backoff_ms * 2U, p->cfg->retry_max_ms)",
+        "p->step_backoff_ms",
+    ),
+    ("unit", "reconnect_policy.c", "\tp->step_backoff_ms = p->cfg->retry_ms;\n}", "}"),
+    ("unit", "reconnect_policy.c", "\tp->link_closed_by_us = true;\n", ""),
+    ("unit", "reconnect_policy.c", "|| reason == BT_HCI_ERR_LL_RESP_TIMEOUT", ""),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "return p->auth_failures >= p->cfg->auth_failures;",
+        "return p->auth_failures > p->cfg->auth_failures;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t\tmode = RC_PAGE_AUTH;\n\t} else if (p->link_auth_failed)",
+        "\t\tmode = RC_PAGE_SLOW;\n\t} else if (p->link_auth_failed)",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t\tmode = RC_PAGE_SLOW;\n\t} else if (rc_is_link_loss(reason))",
+        "\t\tmode = RC_PAGE_FAST;\n\t} else if (rc_is_link_loss(reason))",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "(p->link_outgoing && !p->link_closed_by_us)",
+        "p->link_outgoing",
+    ),
+    ("unit", "reconnect_policy.c", " || p->page_mode == RC_PAGE_NONE)", ")"),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t\tmode = p->page_mode;",
+        "\t\tmode = RC_PAGE_SLOW;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "return MAX(p->cfg->peer_grace_ms, page_backoff(p));",
+        "return page_backoff(p);",
+    ),
+    ("unit", "reconnect_policy.c", "\tp->auth_failures = 0U;\n", ""),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\tp->auth_refused = false;\n\tp->link_auth_failed = false;\n\tif",
+        "\tp->link_auth_failed = false;\n\tif",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\tp->link_auth_failed = false;\n\tif (p->page_mode == RC_PAGE_AUTH)",
+        "\tif (p->page_mode == RC_PAGE_AUTH)",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t\tpage_mode_set(p, RC_PAGE_SLOW);\n\t}\n}\n\nint64_t",
+        "\t}\n}\n\nint64_t",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "p->link_auth_failed = link_up;",
+        "p->link_auth_failed = false;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t\tp->auth_failures = p->cfg->auth_failures;\n",
+        "",
+    ),
+    ("unit", "reconnect_policy.c", "\t\tp->auth_refused = true;\n", ""),
+    ("unit", "reconnect_policy.c", "\t\tp->auth_failures++;\n", ""),
+    ("unit", "reconnect_policy.c", "\t\tpage_mode_set(p, RC_PAGE_AUTH);\n", ""),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t} else if (no_link) {\n\t\tpage_mode_set(p, RC_PAGE_SLOW);",
+        "\t} else if (false) {\n\t\tpage_mode_set(p, RC_PAGE_SLOW);",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "return p->cfg->step_timeout_ms;",
+        "return p->cfg->peer_grace_ms;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\t\treturn rc_page_retry(p);\n\t}\n\n\treturn RC_NONE;",
+        "\t\treturn RC_NONE;\n\t}\n\n\treturn RC_NONE;",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\trc_auth_ok(p);\n\trc_bonded(p);",
+        "\trc_bonded(p);",
+    ),
+    (
+        "unit",
+        "reconnect_policy.c",
+        "\trc_auth_ok(p);\n\trc_bonded(p);",
+        "\trc_auth_ok(p);",
+    ),
+    ("unit", "reconnect_policy.c", "if (connected) {", "if (false) {"),
+    ("unit", "reconnect_policy.c", "if (!central) {", "if (false) {"),
+    ("unit", "reconnect_policy.c", "return seen & ~pending;", "return seen;"),
+    (
+        "unit",
+        "reconnect_policy.h",
+        "#define RC_REASON_MISSED BT_HCI_ERR_CONN_TIMEOUT",
+        "#define RC_REASON_MISSED 0x13",
+    ),
+    # tone.c
+    (
+        "unit",
+        "tone.c",
+        "cfg->muted || now_ms < cfg->gap_until_ms",
+        "now_ms < cfg->gap_until_ms",
+    ),
+    (
+        "unit",
+        "tone.c",
+        "cfg->muted || now_ms < cfg->gap_until_ms",
+        "cfg->muted || now_ms <= cfg->gap_until_ms",
+    ),
+    ("unit", "tone.c", "cfg->muted || now_ms < cfg->gap_until_ms", "cfg->muted"),
+    ("unit", "tone.c", " || 2U * cfg->freq_hz >= rate;", ";"),
+    ("unit", "tone.c", "2U * cfg->freq_hz >= rate", "2U * cfg->freq_hz > rate"),
+    (
+        "unit",
+        "tone.c",
+        "(float)cfg->amplitude * sinf(*phase)",
+        "8000.0f * sinf(*phase)",
+    ),
+    (
+        "unit",
+        "tone.c",
+        "TWO_PI * (float)cfg->freq_hz / (float)rate",
+        "TWO_PI * 1000.0f / (float)rate",
+    ),
+    (
+        "unit",
+        "tone.c",
+        "TWO_PI * (float)cfg->freq_hz / (float)rate",
+        "TWO_PI * (float)cfg->freq_hz / 16000.0f",
+    ),
+    ("unit", "tone.c", "\t\t\t*phase -= TWO_PI;\n", ""),
+    ("unit", "tone.c", "\t\t*phase += step;\n", ""),
+    # cmd.c
+    ("unit", "cmd.c", "return c == ' ' || c == '\\t'", "return c == ' '"),
+    ("unit", "cmd.c", "if (*s < '0' || *s > '9') {", "if (*s < '0') {"),
+    (
+        "unit",
+        "cmd.c",
+        "if (n < MAX_ARGS && len < MAX_TOKEN - 1) {",
+        "if (n < MAX_ARGS) {",
+    ),
+    (
+        "unit",
+        "cmd.c",
+        "if (n < MAX_ARGS && len < MAX_TOKEN - 1) {",
+        "if (len < MAX_TOKEN - 1) {",
+    ),
+    (
+        "unit",
+        "cmd.c",
+        "tok[n][(len < MAX_TOKEN) ? len : 0] = '\\0';",
+        "tok[n][MIN(len, MAX_TOKEN - 1)] = '\\0';",
+    ),
+    ("unit", "cmd.c", "if (v < min || v > max) {", "if (v > max) {"),
+    ("unit", "cmd.c", "if (v < min || v > max) {", "if (v < min) {"),
+    (
+        "unit",
+        "cmd.c",
+        "if (*s == '\\0') {\n\t\treturn -EINVAL;",
+        "if (false) {\n\t\treturn -EINVAL;",
+    ),
+    ("unit", "cmd.c", "if (argc - 1 > cmds[i].max_args) {", "if (false) {"),
+    ("unit", "cmd.c", '{"tone", CMD_TONE, 2}', '{"tone", CMD_TONE, 1}'),
+    (
+        "unit",
+        "cmd.c",
+        "char tok[MAX_ARGS][MAX_TOKEN] = {0};",
+        "char tok[MAX_ARGS][MAX_TOKEN];\n\ttok[0][0] = '\\0';",
+    ),
+    ("unit", "cmd.c", "if (err == 0 && argc == 3) {", "if (err == 0 && argc == 4) {"),
+    (
+        "unit",
+        "cmd.c",
+        "parse_uint(tok[2], 0U, CMD_AMP_MAX, &amp)",
+        "parse_uint(tok[2], 0U, UINT32_MAX, &amp)",
+    ),
+    (
+        "unit",
+        "cmd.c",
+        "parse_uint(tok[1], CMD_GAP_MS_MIN, CMD_GAP_MS_MAX, &out->ms)",
+        "parse_uint(tok[1], 0U, CMD_GAP_MS_MAX, &out->ms)",
+    ),
+    ("unit", "cmd.c", ".amp = CMD_AMP_KEEP}", ".amp = 0}"),
+    (
+        "unit",
+        "cmd.c",
+        "if (strcmp(tok[0], cmds[i].name) != 0) {",
+        "if (strncmp(tok[0], cmds[i].name, 4) != 0) {",
+    ),
+    # msbc.c
+    ("unit", "msbc.c", "{0x08U, 0x38U, 0xC8U, 0xF8U}", "{0x08U, 0x38U, 0xC8U, 0x08U}"),
+    (
+        "unit",
+        "msbc.c",
+        "msbc_seq = (msbc_seq + 1U) & 0x03U;",
+        "msbc_seq = (msbc_seq + 1U) & 0x01U;",
+    ),
+    ("unit", "msbc.c", "\tmsbc_seq = 0;\n", ""),
+    ("unit", "msbc.c", "pkt_out[0] = MSBC_H2_SYNC;", "pkt_out[0] = 0x00;"),
+    ("unit", "msbc.c", "\tmemset(pkt_out, 0, MSBC_SCO_PKT_LEN);\n", ""),
+    (
+        "unit",
+        "msbc.c",
+        "enc_params.s16SamplingFreq = SBC_sf16000;",
+        "enc_params.s16SamplingFreq = SBC_sf32000;",
+    ),
+    (
+        "unit",
+        "msbc.c",
+        "if (net_buf_tailroom(buf) < MSBC_SCO_PKT_LEN) {",
+        "if (false) {",
+    ),
+    ("unit", "msbc.c", "\t(void)net_buf_add(buf, MSBC_SCO_PKT_LEN);\n", ""),
+    ("msbc_error", "msbc.c", "if (encoded != MSBC_SBC_FRAME_LEN) {", "if (false) {"),
+    (
+        "msbc_error",
+        "msbc.c",
+        "\tif (err < 0) {\n\t\treturn err;\n\t}\n\n\t(void)net_buf_add",
+        "\t(void)net_buf_add",
+    ),
+]
+
+
+def run(cmd, **kw):
+    return subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw
+    )
+
+
+# Each test app is built twice: as in CI, and with AddressSanitizer, so that a
+# mutated bounds check shows as well. ASAN changes the stack layout, which can
+# hide a read of stale stack that the plain build shows, so both count.
+VARIANTS = {
+    "plain": ["-DBOARD=native_sim"],
+    "asan": ["-DBOARD=native_sim/native/64", "-DCONFIG_ASAN=y"],
+}
+
+
+def configure(app, build, variant):
+    args = ["cmake", "-GNinja", "-B", str(build), "-S", str(ROOT / "tests" / app)]
+    args += VARIANTS[variant]
+    if os.environ.get("ZEPHYR_EXTRA_MODULES"):
+        args.append("-DZEPHYR_EXTRA_MODULES=" + os.environ["ZEPHYR_EXTRA_MODULES"])
+    r = run(args)
+    if r.returncode != 0:
+        sys.exit(f"configuring {app} ({variant}) failed:\n{r.stdout[-3000:]}")
+
+
+def test_one(build):
+    """'pass', 'fail', or 'build' for a build failure."""
+    if run(["ninja", "-C", str(build)]).returncode != 0:
+        return "build"
+    try:
+        r = run([str(build / "zephyr" / "zephyr.exe")], timeout=120)
+    except subprocess.TimeoutExpired:
+        return "fail"
+    ok = r.returncode == 0 and "PROJECT EXECUTION SUCCESSFUL" in r.stdout
+    return "pass" if ok else "fail"
+
+
+def test(builds):
+    """The first variant that does not pass decides; the later ones are not run."""
+    for build in builds:
+        result = test_one(build)
+        if result != "pass":
+            return result
+    return "pass"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only")
+    ap.add_argument("--build-dir", default="/tmp/mt-test-mic-mutation")
+    a = ap.parse_args()
+
+    builds = {}
+    for app in sorted({m[0] for m in MUTATIONS}):
+        builds[app] = []
+        for variant in VARIANTS:
+            build = pathlib.Path(a.build_dir) / app / variant
+            configure(app, build, variant)
+            builds[app].append(build)
+        if test(builds[app]) != "pass":
+            sys.exit(f"{app}: the tests fail without any mutation")
+
+    bad = 0
+    for i, (app, name, old, new) in enumerate(MUTATIONS, 1):
+        if a.only and a.only not in name + old:
+            continue
+        path = ROOT / SRC / name
+        text = path.read_text()
+        if text.count(old) != 1:
+            print(f"{i:3} NOT APPLIED  {name}: {old!r}")
+            bad += 1
+            continue
+        try:
+            path.write_text(text.replace(old, new))
+            result = test(builds[app])
+        finally:
+            path.write_text(text)
+        verdict = {"fail": "killed", "build": "BUILD ERROR", "pass": "SURVIVED"}[result]
+        if result != "fail":
+            bad += 1
+        first = old.strip().splitlines()[0]
+        print(f"{i:3} {verdict:12} {name}: {first}")
+
+    # Leave the build dirs with the code as it is.
+    for app_builds in builds.values():
+        for build in app_builds:
+            run(["ninja", "-C", str(build)])
+    print(f"{len(MUTATIONS)} mutations, {bad} not killed")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

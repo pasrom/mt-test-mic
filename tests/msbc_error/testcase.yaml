@@ -1,0 +1,9 @@
+common:
+  tags:
+    - mt_test_mic
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+tests:
+  mt_test_mic.msbc_error: {}

@@ -1,0 +1,132 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <errno.h>
+
+#include <zephyr/ztest.h>
+
+#include "cmd.h"
+
+ZTEST_SUITE(cmd, NULL, NULL, NULL, NULL, NULL);
+
+static struct cmd parse_ok(const char *line)
+{
+	struct cmd c;
+
+	zassert_ok(cmd_parse(line, &c), "\"%s\" refused", line);
+	return c;
+}
+
+static void parse_err(const char *line, int err)
+{
+	struct cmd c;
+
+	zassert_equal(cmd_parse(line, &c), err, "\"%s\" not answered with %d", line, err);
+}
+
+ZTEST(cmd, test_plain_commands)
+{
+	zassert_equal(parse_ok("mute").type, CMD_MUTE);
+	zassert_equal(parse_ok("unmute").type, CMD_UNMUTE);
+	zassert_equal(parse_ok("forget").type, CMD_FORGET);
+	zassert_equal(parse_ok("status").type, CMD_STATUS);
+	/* Surrounding blanks and the line end of a terminal. */
+	zassert_equal(parse_ok("  mute \r\n").type, CMD_MUTE);
+}
+
+ZTEST(cmd, test_tone)
+{
+	struct cmd c = parse_ok("tone 440");
+
+	zassert_equal(c.type, CMD_TONE);
+	zassert_equal(c.hz, 440);
+	zassert_equal(c.amp, CMD_AMP_KEEP);
+
+	c = parse_ok("tone\t1000   8000");
+	zassert_equal(c.hz, 1000);
+	zassert_equal(c.amp, 8000);
+
+	c = parse_ok("tone 1000 0");
+	zassert_equal(c.amp, 0);
+}
+
+ZTEST(cmd, test_tone_ranges)
+{
+	zassert_equal(parse_ok("tone 20").hz, CMD_TONE_HZ_MIN);
+	zassert_equal(parse_ok("tone 7000").hz, CMD_TONE_HZ_MAX);
+	zassert_equal(parse_ok("tone 1000 32767").amp, CMD_AMP_MAX);
+	parse_err("tone 19", -ERANGE);
+	parse_err("tone 7001", -ERANGE);
+	parse_err("tone 0", -ERANGE);
+	parse_err("tone 1000 32768", -ERANGE);
+	parse_err("tone 4294967296", -ERANGE);
+	parse_err("tone 999999999999999", -ERANGE);
+}
+
+ZTEST(cmd, test_gap)
+{
+	struct cmd c = parse_ok("gap 500");
+
+	zassert_equal(c.type, CMD_GAP);
+	zassert_equal(c.ms, 500);
+	zassert_equal(parse_ok("gap 1").ms, CMD_GAP_MS_MIN);
+	zassert_equal(parse_ok("gap 60000").ms, CMD_GAP_MS_MAX);
+	parse_err("gap 0", -ERANGE);
+	parse_err("gap 60001", -ERANGE);
+}
+
+ZTEST(cmd, test_invalid)
+{
+	parse_err("", -EINVAL);
+	parse_err("   ", -EINVAL);
+	parse_err("Mute", -EINVAL);
+	parse_err("mutex", -EINVAL);
+	parse_err("mute now", -EINVAL);
+	parse_err("forget 1", -EINVAL);
+	parse_err("tone", -EINVAL);
+	parse_err("tone abc", -EINVAL);
+	parse_err("tone -5", -EINVAL);
+	parse_err("tone +5", -EINVAL);
+	parse_err("tone 0x100", -EINVAL);
+	parse_err("tone 100Hz", -EINVAL);
+	parse_err("tone 1000 8000 1", -EINVAL);
+	parse_err("tone 1000 x", -EINVAL);
+	parse_err("gap", -EINVAL);
+	parse_err("gap 1 2", -EINVAL);
+	parse_err("a b c d e", -EINVAL);
+	parse_err("tone 0000000000000001000", -EINVAL);
+}
+
+ZTEST(cmd, test_token_length)
+{
+	/* 15 characters is the longest token, one more makes it invalid. */
+	zassert_equal(parse_ok("tone 000000000001000").hz, 1000);
+	parse_err("tone 0000000000001000", -EINVAL);
+	parse_err("tone 1000 000000000000001000", -EINVAL);
+	parse_err("mutemutemutemute", -EINVAL);
+	/* The last token stored, far too long. */
+	parse_err("tone 1000 8000 000000000000000000000000000000000000000", -EINVAL);
+}
+
+ZTEST(cmd, test_missing_argument_after_full_line)
+{
+	struct cmd c;
+
+	/* Nothing of the line before may stand in for the missing argument:
+	 * both calls from here, so that they get the same stack.
+	 */
+	zassert_ok(cmd_parse("tone 440 100", &c));
+	zassert_equal(cmd_parse("tone", &c), -EINVAL);
+	zassert_ok(cmd_parse("gap 500", &c));
+	zassert_equal(cmd_parse("gap", &c), -EINVAL);
+	zassert_ok(cmd_parse("mute", &c));
+	zassert_equal(cmd_parse("", &c), -EINVAL);
+}
+
+ZTEST(cmd, test_many_tokens)
+{
+	/* More tokens than are stored: still counted, still refused. */
+	parse_err("tone 1000 8000 1 2 3 4 5 6 7 8", -EINVAL);
+	parse_err("mute 1 2 3 4 5 6", -EINVAL);
+}
