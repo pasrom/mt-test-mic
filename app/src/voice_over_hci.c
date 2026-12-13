@@ -415,6 +415,17 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 	ring_buf_reset(&sco_rx_ringbuf);
 	k_mutex_unlock(&voice_rx_mutex);
 
+	if (voice_stream.sco != NULL) {
+		/* Left over from a link whose release failed in voice_deinit():
+		 * released before the callbacks are registered again.
+		 */
+		err = bt_sco_stream_disconnect(&voice_stream);
+		printk("SCO stream still held by the last link: released (err %d)\n", err);
+		if (err != 0) {
+			return err;
+		}
+	}
+
 	err = bt_sco_stream_cb_register(&voice_stream, &ops);
 	if (err != 0) {
 		printk("Failed to register SCO stream callbacks: %d\n", err);
@@ -509,17 +520,25 @@ int voice_deinit(void)
 
 	atomic_clear_bit(&flags, VOICE_OVER_HCI_STARTED);
 
+	/* A stream that stays tied to the old link refuses every later one
+	 * (-EBUSY). If it cannot be released now, voice_init() releases it
+	 * before the next link; its callbacks stay registered until then, as
+	 * they may not be unregistered while it is connected.
+	 */
 	err = bt_sco_stream_disconnect(&voice_stream);
-	if (err != 0) {
-		printk("Failed to disconnect SCO stream: %d\n", err);
+	if (err == -ENOTCONN) {
+		/* voice_init() failed before it connected the stream. */
+		err = 0;
+	} else if (err != 0) {
+		printk("Failed to disconnect SCO stream: %d; released before the next link\n",
+		       err);
 		return err;
 	}
 
 	err = bt_sco_stream_cb_unregister(&voice_stream);
 	if (err != 0) {
-		printk("Failed to register SCO stream callbacks: %d\n", err);
-		return err;
+		printk("Failed to unregister SCO stream callbacks: %d\n", err);
 	}
 
-	return 0;
+	return err;
 }
