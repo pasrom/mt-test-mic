@@ -1,0 +1,192 @@
+# MT Test Mic
+
+Firmware that turns a classic ESP32 board (ESP32-DevKitC) into a Bluetooth hands-free
+device named "MT Test Mic". Its microphone signal is a generated test tone: 1 kHz, mSBC
+wideband (16 kHz) with CVSD (8 kHz) as fallback. A Mac pairs with it like with a headset
+and sees it as an audio input. The board reconnects by itself after a reset or a lost
+link, and a serial console changes the tone, mutes it or makes the board forget its
+pairing. The purpose is a reproducible audio source for end-to-end tests of software that
+records Bluetooth microphones.
+
+It is built with [Zephyr](https://zephyrproject.org). Voice over HCI on the ESP32 needs
+changes to Zephyr that are not upstream yet; `west.yml` pins a Zephyr fork branch that
+carries them on top of Zephyr pull request #118609 (voice over HCI host API):
+
+1. drivers: bluetooth: hci: esp32: pass SCO data to the host
+2. Bluetooth: Classic: make SC host support configurable (off with the ESP32 controller,
+   which asserts on (e)SCO data over an AES-CCM link)
+3. Bluetooth: HCI: fix voice setting PCM bit position mask
+4. Bluetooth: Classic: one voice setting helper, 8-bit transparent over HCI (the ESP32
+   records digital silence with the 16-bit setting)
+5. Bluetooth: Classic: release the connection when Create Connection fails
+
+## Hardware
+
+- ESP32-DevKitC (ESP32-D0WD, tested with revision V3), USB serial.
+- A Mac with [blueutil](https://github.com/toy/blueutil) and ffmpeg for pairing and
+  measuring (`brew install blueutil ffmpeg`). Any other hands-free audio gateway works
+  for the firmware itself.
+
+## Build
+
+Needs the Zephyr SDK with the `xtensa-espressif_esp32_zephyr-elf` toolchain and west
+([Zephyr getting started](https://docs.zephyrproject.org/latest/develop/getting_started/index.html)).
+
+```sh
+west init -m https://github.com/pasrom/mt-test-mic mt-test-mic-workspace
+cd mt-test-mic-workspace
+west update
+west blobs fetch hal_espressif
+west build -b esp32_devkitc/esp32/procpu -d build mt-test-mic/app
+```
+
+For a CVSD-only (8 kHz) build add `-- -DCONFIG_APP_HFP_HF_MSBC_OVER_HCI=n`.
+
+Tagged releases (a tag `v*` on a commit of `main`) carry `zephyr.bin` and `zephyr.elf` for
+both variants with checksums, LICENSE and NOTICE, built by CI after the unit tests passed.
+To flash one without a toolchain: `esptool.py --chip esp32 write_flash 0x1000 mt-test-mic-<tag>.bin`.
+
+## Scripts
+
+The scripts in `scripts/` take their settings from the environment:
+
+```sh
+export MIC_PORT=/dev/cu.usbserial-0001    # serial port of the board
+export MIC_ADDR=xx-xx-xx-xx-xx-xx         # its Bluetooth address, as blueutil prints it
+export PYTHON=python3                     # a Python with pyserial and numpy
+```
+
+| Script | What it does |
+|---|---|
+| `flash.sh [--erase] [BUILD_DIR]` | Flash. `--erase` wipes the flash and with it the board's bond, then unpairs on the Mac. Without a pairing on the Mac it erases anyway. |
+| `pair.sh` | Pair from scratch on both sides: `forget` on the board, unpair on the Mac, pair, connect. |
+| `measure.sh [SECONDS] [OUT.wav]` | Record the board on the Mac and print rate, level and frequency. |
+| `hil.sh [--flash BUILD_DIR] [--erase] [--cvsd]` | Hardware-in-the-loop test, exit code 0 on pass (see below). |
+| `mic_serial.py PORT cmd LINE...` | Send console commands and print the answers, without resetting the board. |
+
+Never remove the pairing on the Mac alone. A board that still holds its bond goes on paging
+a Mac that forgot it, and macOS then shows a connection dialog. Always both sides, the
+board first: `forget` on the board, then `blueutil --unpair`, `blueutil --pair` and
+`--connect` (`pair.sh` does exactly that). A Mac that holds a pairing the board lost does
+no harm.
+
+## Serial console
+
+115200 baud. One command per line; each is answered with `cmd: ok <line>` or
+`cmd: error <errno> <line>`. Settings are not stored and start over at a reset.
+
+| Command | Effect |
+|---|---|
+| `mute` / `unmute` | Silence (digital zeros) instead of the tone, and back. |
+| `tone <hz> [amp]` | Tone frequency, 20 to 7000 Hz, and optionally its peak amplitude, 0 to 32767 (default 1000 Hz, 8000). A tone at or above half the link's sample rate (4000 Hz on CVSD) is sent as silence. |
+| `gap <ms>` | Silence for 1 to 60000 ms from now. |
+| `forget` | Delete the stored pairing, stop paging, wait to be paired again. |
+| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings. |
+
+Opening the port does not reset the board when DTR and RTS are released in the right
+order, which `mic_serial.py` does; some terminal programs reset it.
+
+## Measure
+
+```sh
+scripts/measure.sh 5 mic.wav --expect-rate 16000 --expect-hz 1000
+```
+
+Expected with the default tone: `rate=16000`, `peak_hz=1000`, about -15.3 dBFS.
+
+## Tests
+
+- Unit tests (`tests/unit`, ztest on `native_sim`): the reconnect policy (every row of the
+  table below), the mSBC encoder (layout, H2 headers, encode and decode back to 1000 Hz at
+  the input level), the tone generator and the console command parser. `tests/msbc_error`
+  covers the encode error path with a failing stand-in encoder. Also run with
+  AddressSanitizer (`native_sim/native/64`).
+
+  ```sh
+  west twister -T mt-test-mic/tests -p native_sim -p native_sim/native/64
+  ```
+
+  `native_sim` needs a Linux host (CI runs it); it does not build on macOS.
+- Mutation check (`tests/mutation/mutate.py`): changes one line of the code under test at a
+  time and expects the unit tests to fail.
+- Firmware builds, mSBC and CVSD-only: `west twister -T mt-test-mic/app -p esp32_devkitc/esp32/procpu`.
+- Hardware in the loop (`scripts/hil.sh`, macOS with the board attached): pairs on both
+  sides, records 5 s (16 kHz, 1000 Hz, level window), hard-resets the board and expects
+  the tone back within 20 s, checks `mute`, `tone 440` and `gap`, then `forget` and a new
+  pairing. Every recording must be 16-bit PCM at the link's rate and of the requested
+  length; one that is not is made once more.
+
+CI (`.github/workflows/ci.yml`) runs the unit tests, the firmware builds and the mutation
+check on every push to main and every pull request.
+
+## Behaviour
+
+The device keeps its link key for the Mac and never deletes it by itself (only the
+console command `forget` does). How it comes back:
+
+| What happened | What the device does |
+|---|---|
+| Boot, or the link was lost (HCI reason 0x08 or 0x22) | Pages the Mac after 0.5 s (boot) or 8 s (lost link), then with a pause that doubles from 1 s to 60 s while the Mac cannot be reached. Measured: tone back 9 to 10 s after a hard reset. |
+| The Mac closed the link (`blueutil --disconnect`, the Bluetooth menu, Bluetooth off, shutdown; 0x13, 0x15 and every other reason but a lost link) | Pages the Mac after 30 s, then with a pause that doubles up to 5 min. Measured: connected again 34 to 35 s after `blueutil --disconnect`. A `blueutil --connect` during the pause works at once. |
+| The device closed the link itself while reconnecting (0x16: a step without an answer for 40 s) | Goes on with the paging it had before. Unit-tested. |
+| The Mac connected and went away again without opening the hands-free connection | Goes on as before that connection; a short visit does not end the paging. Unit-tested, not tested on the board. |
+| The Mac left an authentication unanswered (it deleted the pairing: it accepts the connection and then waits on a dialog for 30 s; a Mac that is asleep, or a link that breaks during the authentication, looks the same) | One more attempt, 30 s later at the earliest. After the second one in a row the device pages every 5 min, without end. Measured with the pause set to 45 s: attempts 30 s, 60 s, 45 s, 45 s after the end of the one before. |
+| The Mac answered that the key is missing or wrong | The device pages every 10 min, without end. Unit-tested, not tested on the board: macOS leaves the authentication unanswered instead. |
+
+The rare paging ends when the Mac authenticates with a valid key, pairs again or opens the
+hands-free connection: from then on the rows above apply again. A reset of the board also
+ends it; the device then makes the two quicker attempts first. The device stays
+connectable and discoverable the whole time. On a link on which the authentication failed
+the device starts nothing more, and closes it after 40 s if the Mac neither authenticated
+nor paired on it.
+
+An SDP request or a hands-free connect of the device that gets no answer for 40 s ends with
+the device closing the link and paging again. Every 10 s the firmware compares its own state
+with the connections the Bluetooth host reports, so that a lost event cannot leave it stuck.
+It acts on a difference when it finds the same one again 1 s later. A link end it makes up
+for that way counts as a lost link, whatever the reason was.
+
+All delays are Kconfig options (`APP_AUTO_RECONNECT_*` in `app/Kconfig`). The decisions are
+in `app/src/reconnect_policy.c`, without Bluetooth calls, and covered by the unit tests.
+
+## Known limits
+
+- Security: the host does not enable BR/EDR Secure Connections
+  (`CONFIG_BT_CLASSIC_SC_HOST_SUPPORT` is off, fork commit 2). Links use E0 encryption
+  instead of AES-CCM, P-192 instead of P-256 for the key agreement and legacy
+  authentication; there is no Secure Connections Only mode and no security level 4.
+  `CONFIG_BT_CLASSIC_SC_HOST_SUPPORT=y` turns it on and brings back the controller assert
+  on the first (e)SCO packet over HCI. Pairing is Just Works without confirmation on the
+  device. Use it as a test fixture, not as a secure device.
+- The device has room for one bond. Somebody who uses the Mac's Bluetooth address can pair
+  anew and so replace the stored key; the Mac then has to pair again. The device cannot
+  tell this from the Mac's own new pairing.
+- The same person can also delete the bond without leaving a new one, by pairing with the
+  authentication requirement "no bonding": the host overwrites the bonded key slot and
+  clears it at the disconnect. Way back: unpair on the Mac and run `pair.sh`. Read from the
+  host's code, not tried on the board.
+- Somebody who uses the Mac's address and fails the authentication makes the device's
+  paging rare (every 5 or 10 min) until the Mac authenticates, pairs or opens the
+  hands-free connection, or the board is reset. The bond itself stays.
+- A second host cannot pair while a bond is stored. Run `forget` first.
+- While the device pages (up to 5.12 s per page), a connection request from the Mac is
+  rejected: the host has one connection object (`CONFIG_BT_MAX_CONN=1`) and the page
+  holds it. With the Mac in reach the device's own page gets through instead.
+- The downlink (audio from the Mac) is discarded; there is no mSBC decoder on the device.
+- mSBC needs an eSCO link with 7.5 ms and at least 60 bytes per packet (HFP T2). If the
+  audio gateway falls back to T1 (3.75 ms, 30 bytes), the uplink stays silent and the
+  console says so; the device does not split a frame across packets. The Mac uses T2.
+- The hands-free audio gateway role shares the voice setting code that was changed in the
+  fork; it is neither built nor run here.
+- If the Mac closes only the hands-free connection and keeps the ACL link, nothing opens
+  the hands-free connection again until the ACL link ends. Read from the code, not tried
+  on the board.
+
+## Back to another firmware
+
+Remove the pairing on both sides before flashing another firmware, the board first:
+`forget` on the board (or an erase of the flash), then `blueutil --unpair` on the Mac.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Attributions in [NOTICE](NOTICE).

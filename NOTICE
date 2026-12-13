@@ -1,0 +1,22 @@
+MT Test Mic
+Copyright the MT Test Mic contributors.
+
+This repository is licensed under the Apache License, Version 2.0 (see LICENSE).
+It builds on the following work, under the same license:
+
+- Zephyr Project (https://github.com/zephyrproject-rtos/zephyr), Copyright the
+  Zephyr Project contributors. app/ started from the Zephyr hands-free sample
+  samples/bluetooth/classic/handsfree (Copyright 2015-2016 Intel Corporation,
+  Copyright 2025-2026 NXP); the files keep their original copyright headers.
+
+- app/src/msbc.c and app/src/msbc.h: the encoder half of the mSBC wrapper by
+  Gang He (SiFli Technologies (Nanjing) Co., Ltd), proposed in Zephyr pull request
+  #112748 "Bluetooth: Classic: Add SCO over HCI transport support".
+
+- The voice over HCI host API (bt_sco_stream_*) and the sample's voice over HCI
+  path (app/src/voice_over_hci.c) are by Lyle Zhu (NXP), from Zephyr pull request
+  #118609 "Bluetooth: Classic: Support SCO voice over HCI feature", on which the
+  Zephyr fork branch in west.yml is based.
+
+- libsbc (https://github.com/zephyrproject-rtos/libsbc), the SBC codec from the
+  Android Open Source Project, Apache License 2.0, used as a west module.
