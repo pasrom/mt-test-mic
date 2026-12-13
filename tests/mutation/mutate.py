@@ -331,6 +331,14 @@ MUTATIONS = [
         "\tif (err < 0) {\n\t\treturn err;\n\t}\n\n\t(void)net_buf_add",
         "\t(void)net_buf_add",
     ),
+    # sco_codec.c
+    ("unit", "sco_codec.c", "if (air_mode == SCO_AIR_CVSD) {", "if (air_mode == SCO_AIR_CVSD && codec_id != SCO_CODEC_MSBC) {"),
+    ("unit", "sco_codec.c", "if (air_mode != SCO_AIR_TRANSPARENT) {", "if (false) {"),
+    ("unit", "sco_codec.c", "if (codec_id == SCO_CODEC_MSBC) {", "if (codec_id != SCO_CODEC_LC3_SWB) {"),
+    ("unit", "sco_codec.c", "if (codec_id == SCO_CODEC_LC3_SWB) {", "if (true) {"),
+    ("unit", "sco_codec.c", 'if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {', 'if (err != 0) {'),
+    ("unit", "sco_codec.c", 'if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {', 'if (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0) {'),
+    ("unit", "sco_codec.c", 'if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {', 'if (err != 0 && strcmp(codec, "msbc") == 0) {'),
 ]
 
 

@@ -30,8 +30,14 @@
 
 static struct bt_conn *active_sco_conn;
 static uint8_t selected_codec_id = BT_HFP_HF_CODEC_CVSD;
+/* What the current audio link carries, from its air mode and the codec it
+ * was negotiated with, once the voice path took it; "down" without one and
+ * "error" when the voice path refused an mSBC or CVSD link.
+ */
+static const char *sco_codec = "down";
 
 #include "reconnect_policy.h"
+#include "sco_codec.h"
 
 /* Reconnect to the bonded AG: page it, find its RFCOMM channel, open the SLC.
  *
@@ -723,8 +729,7 @@ static void reconnect_status(const struct reconnect_evt *evt)
 	       req, have_bond ? "yes" : "no", have_bond ? addr : "-",
 	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
 	       page_mode_name[pol.page_mode], pol.auth_failures,
-	       active_sco_conn == NULL ? "down"
-	       : (selected_codec_id == BT_HFP_HF_CODEC_MSBC) ? "msbc" : "cvsd",
+	       sco_codec,
 	       codec_tone_rate(), tone.freq_hz, tone.amplitude, tone.muted ? 1U : 0U,
 	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U);
 }
@@ -1043,6 +1048,11 @@ void app_status(bool tagged, uint32_t tag)
 	reconnect_post_wait(RECONNECT_EVT_STATUS, tagged, tag);
 }
 
+BUILD_ASSERT(SCO_AIR_CVSD == BT_HCI_CODING_FORMAT_CVSD);
+BUILD_ASSERT(SCO_AIR_TRANSPARENT == BT_HCI_CODING_FORMAT_TRANSPARENT);
+BUILD_ASSERT(SCO_CODEC_MSBC == BT_HFP_HF_CODEC_MSBC);
+BUILD_ASSERT(SCO_CODEC_LC3_SWB == BT_HFP_HF_CODEC_LC3_SWB);
+
 static void hf_connected(struct bt_conn *conn, struct bt_hfp_hf *hf)
 {
 	printk("HFP HF Connected!\n");
@@ -1096,6 +1106,7 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 
 	err = bt_conn_get_info(sco_conn, &info);
 	if (err != 0) {
+		sco_codec = "other";
 		printk("Failed to get sco conn %p info\n", sco_conn);
 		return;
 	}
@@ -1103,6 +1114,7 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 	printk("SCO air mode %u\n", info.sco.air_mode);
 
 	err = voice_init(sco_conn, info.sco.air_mode, selected_codec_id);
+	sco_codec = sco_codec_after_init(sco_codec_of(info.sco.air_mode, selected_codec_id), err);
 	if (err != 0) {
 		printk("Failed to initialize VOICE for air mode %u\n", info.sco.air_mode);
 		return;
@@ -1110,18 +1122,21 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 
 	err = codec_init(info.sco.air_mode);
 	if (err != 0) {
+		sco_codec = sco_codec_after_init(sco_codec, err);
 		printk("Failed to initialize CODEC for air mode %u\n", info.sco.air_mode);
 		return;
 	}
 
 	err = voice_rx_start(voice_rx_cb);
 	if (err != 0) {
+		sco_codec = sco_codec_after_init(sco_codec, err);
 		printk("Failed to start VOICE\n");
 		return;
 	}
 
 	err = codec_rx_start(codec_rx_cb);
 	if (err != 0) {
+		sco_codec = sco_codec_after_init(sco_codec, err);
 		printk("Failed to start CODEC\n");
 		return;
 	}
@@ -1136,6 +1151,7 @@ static void hf_sco_disconnected(struct bt_conn *sco_conn, uint8_t reason)
 	}
 
 	bt_conn_drop(&active_sco_conn);
+	sco_codec = "down";
 
 	err = voice_rx_stop();
 	if (err != 0) {
