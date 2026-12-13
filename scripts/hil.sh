@@ -104,6 +104,8 @@ while [ $(( $(date +%s) - t0 )) -lt "$bound" ]; do
 done
 [ -n "$back" ] || fail "tone not back within $bound s after the reset"
 echo "tone back after ${back} s"
+# A measurement that started inside the bound can end after it.
+[ "$back" -le "$bound" ] || fail "tone back after ${back} s, over the bound of $bound s"
 
 step "console: mute"
 mic cmd mute || fail "mute"
