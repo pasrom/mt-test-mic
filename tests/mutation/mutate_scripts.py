@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Mutation check of the script tests: each mutation below changes one
+decision in a script, and the script tests must then fail. Runs on a copy
+of scripts/ and tests/scripts/; the tree itself is not changed.
+
+mutate_scripts.py [-k SUBSTRING]   exit 1 if a mutation is not killed
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+# (script, test command, text, replacement)
+MIC = ("mic_serial.py", ["python3", "tests/scripts/test_mic_serial.py"])
+MUTATIONS = [
+    MIC + ('follow += f"req=#{tag} "', 'follow += ""'),
+    MIC + ('find(got_line, f": req=#{tag} ")', 'find(got_line, ": ")'),
+    MIC + ('got.endswith(f" {line}")', "True"),
+    MIC + ('got != f"cmd: ok {line}"', 'not got.startswith("cmd: ok")'),
+    MIC + ("return probe is None or not", "return probe is not None and not"),
+    MIC + ('answer[0].startswith("cmd: error -22 ") and', 'answer[0].startswith("cmd: error") and'),
+    MIC + ("if not answer or (follow is not None and not reason and len(answer) == 1):",
+           "if not answer:"),
+    MIC + ('.replace(f"req=#{tag} ", "")', ""),
+    MIC + ('format(secrets.randbits(32), "08x")', 'format(secrets.randbits(32), "x")'),
+    MIC + ("deadline[0] = time.monotonic() + REASON_TIMEOUT",
+           "deadline[0] = time.monotonic() + ANSWER_TIMEOUT"),
+    MIC + ("return send(s, text, None)", "return answer"),
+]
+
+
+def run(script, test, old, new):
+    with tempfile.TemporaryDirectory() as tmp:
+        for d in ("scripts", os.path.join("tests", "scripts")):
+            shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d))
+        path = os.path.join(tmp, "scripts", script)
+        text = open(path).read()
+        if text.count(old) != 1:
+            return "not applicable"
+        open(path, "w").write(text.replace(old, new))
+        rc = subprocess.run(test, cwd=tmp, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode
+        return "killed" if rc != 0 else "SURVIVED"
+
+
+def main():
+    only = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "-k" else None
+    bad = 0
+    for i, (script, test, old, new) in enumerate(MUTATIONS, 1):
+        if only and only not in old:
+            continue
+        result = run(script, test, old, new)
+        bad += result != "killed"
+        print(f"{i:3} {result:14} {script}: {old.splitlines()[0]}")
+    print(f"{len(MUTATIONS)} mutations, {bad} not killed")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

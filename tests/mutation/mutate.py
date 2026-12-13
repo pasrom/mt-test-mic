@@ -265,7 +265,7 @@ MUTATIONS = [
         "if (false) {\n\t\treturn -EINVAL;",
     ),
     ("unit", "cmd.c", "if (argc - 1 > cmds[i].max_args) {", "if (false) {"),
-    ("unit", "cmd.c", '{"tone", CMD_TONE, 2}', '{"tone", CMD_TONE, 1}'),
+    ("unit", "cmd.c", '{"tone", CMD_TONE, MOST_ARGS}', '{"tone", CMD_TONE, 1}'),
     (
         "unit",
         "cmd.c",
@@ -285,13 +285,21 @@ MUTATIONS = [
         "parse_uint(tok[1], CMD_GAP_MS_MIN, CMD_GAP_MS_MAX, &out->ms)",
         "parse_uint(tok[1], 0U, CMD_GAP_MS_MAX, &out->ms)",
     ),
-    ("unit", "cmd.c", ".amp = CMD_AMP_KEEP}", ".amp = 0}"),
+    ("unit", "cmd.c", ".amp = CMD_AMP_KEEP, .tagged", ".amp = 0, .tagged"),
     (
         "unit",
         "cmd.c",
         "if (strcmp(tok[0], cmds[i].name) != 0) {",
         "if (strncmp(tok[0], cmds[i].name, 4) != 0) {",
     ),
+    ("unit", "cmd.c", "if (n != CMD_TAG_DIGITS) {", "if (n > CMD_TAG_DIGITS) {"),
+    ("unit", "cmd.c", "if (n != CMD_TAG_DIGITS) {", "if (n < CMD_TAG_DIGITS) {"),
+    ("unit", "cmd.c", "v = (v << 4) | d;", "v = (v << 3) | d;"),
+    ("unit", "cmd.c", "d = (uint32_t)(*s - 'A') + 10U;", "d = (uint32_t)(*s - 'A');"),
+    ("unit", "cmd.c", "} else if (*s >= 'A' && *s <= 'F') {", "} else if (*s >= 'A' && *s <= 'G') {"),
+    ("unit", "cmd.c", "\t\targc--;\n", ""),
+    ("unit", "cmd.c", "err = parse_tag(&tok[argc - 1][1], &tag);", "err = parse_tag(&tok[argc - 1][0], &tag);"),
+    ("unit", "cmd.c", ".tagged = tagged, .tag = tag};", ".tagged = tagged, .tag = 0U};"),
     # msbc.c
     ("unit", "msbc.c", "{0x08U, 0x38U, 0xC8U, 0xF8U}", "{0x08U, 0x38U, 0xC8U, 0x08U}"),
     (

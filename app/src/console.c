@@ -52,10 +52,10 @@ static void console_thread(void *p1, void *p2, void *p3)
 			codec_tone_gap(cmd.ms);
 			break;
 		case CMD_FORGET:
-			app_forget();
+			app_forget(cmd.tagged, cmd.tag);
 			break;
 		case CMD_STATUS:
-			app_status();
+			app_status(cmd.tagged, cmd.tag);
 			break;
 		}
 	}

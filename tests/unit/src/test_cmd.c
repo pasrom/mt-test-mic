@@ -130,3 +130,49 @@ ZTEST(cmd, test_many_tokens)
 	parse_err("tone 1000 8000 1 2 3 4 5 6 7 8", -EINVAL);
 	parse_err("mute 1 2 3 4 5 6", -EINVAL);
 }
+
+ZTEST(cmd, test_tag)
+{
+	struct cmd c;
+
+	zassert_ok(cmd_parse("status", &c));
+	zassert_false(c.tagged);
+
+	zassert_ok(cmd_parse("status #00001a2B", &c));
+	zassert_equal(c.type, CMD_STATUS);
+	zassert_true(c.tagged);
+	zassert_equal(c.tag, 0x1a2bU);
+
+	zassert_ok(cmd_parse("forget #ffffffff", &c));
+	zassert_equal(c.type, CMD_FORGET);
+	zassert_equal(c.tag, 0xffffffffU);
+
+	zassert_ok(cmd_parse("tone 440 8000 #00000000", &c));
+	zassert_equal(c.hz, 440U);
+	zassert_equal(c.amp, 8000);
+	zassert_true(c.tagged);
+	zassert_equal(c.tag, 0U);
+
+	/* The tag does not count as an argument, and is not one. */
+	zassert_ok(cmd_parse("gap 5 #0000000a", &c));
+	zassert_equal(c.ms, 5U);
+	zassert_equal(cmd_parse("tone #0000000a", &c), -EINVAL);
+}
+
+ZTEST(cmd, test_bad_tag)
+{
+	struct cmd c;
+
+	zassert_equal(cmd_parse("status #", &c), -EINVAL);
+	zassert_equal(cmd_parse("status #123456789", &c), -EINVAL);
+	zassert_equal(cmd_parse("status #12g4", &c), -EINVAL);
+	zassert_equal(cmd_parse("status #0000012g", &c), -EINVAL);
+	/* Shorter than a tag: an argument, which these commands refuse. */
+	zassert_equal(cmd_parse("status #1a2b", &c), -EINVAL);
+	zassert_equal(cmd_parse("status #1234567", &c), -EINVAL);
+	zassert_equal(cmd_parse("tone 440 #8000", &c), -EINVAL);
+	zassert_equal(cmd_parse("status #0000001G", &c), -EINVAL);
+	zassert_equal(cmd_parse("status #00000001 x", &c), -EINVAL);
+	zassert_equal(cmd_parse("#00000001", &c), -EINVAL);
+	zassert_equal(cmd_parse("mute #00000001 #00000002", &c), -EINVAL);
+}

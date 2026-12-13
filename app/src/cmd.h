@@ -7,6 +7,7 @@
 #ifndef MT_TEST_MIC_CMD_H_
 #define MT_TEST_MIC_CMD_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum cmd_type {
@@ -29,15 +30,23 @@ enum cmd_type {
 /* amp of a tone command without an amplitude: keep the current one. */
 #define CMD_AMP_KEEP (-1)
 
+/* A request tag: "#" and exactly this many hex digits. */
+#define CMD_TAG_DIGITS 8U
+
 struct cmd {
 	enum cmd_type type;
 	uint32_t hz;
 	int32_t amp;
 	uint32_t ms;
+	/* "#<CMD_TAG_DIGITS hex digits>" as the last token: a request tag that the
+	 * answers repeat, so that the host can tell them from older lines.
+	 */
+	bool tagged;
+	uint32_t tag;
 };
 
-/* Parse one line. Returns 0, -EINVAL for an unknown command or a malformed
- * argument, -ERANGE for a number out of range.
+/* Parse one line. Returns 0, -EINVAL for an unknown command, a malformed
+ * argument or tag, -ERANGE for a number out of range.
  */
 int cmd_parse(const char *line, struct cmd *out);
 

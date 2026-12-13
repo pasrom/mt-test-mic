@@ -63,7 +63,9 @@ struct reconnect_evt {
 	/* HCI status or reason, security error, or RFCOMM channel. */
 	uint8_t code;
 	bt_addr_t addr;
-	/* Position among the HFP events (RECONNECT_EVT_SLC_UP and _DOWN). */
+	/* Position among the HFP events (RECONNECT_EVT_SLC_UP and _DOWN), or
+	 * the request tag of RECONNECT_EVT_FORGET and _STATUS (code: tagged).
+	 */
 	uint32_t seq;
 	/* ACL (referenced in RECONNECT_EVT_ACL_UP only) or HFP HF object. */
 	void *obj;
@@ -654,8 +656,18 @@ static void reconnect_sdp_done(struct bt_conn *conn, uint8_t channel)
  * The host closes a link or a page to the bonded peer as it deletes the key;
  * the ends that are reported then find no bond and start nothing.
  */
-static void reconnect_forget(void)
+/* "req=#<tag> " for an answer to a tagged request, or nothing. */
+static void req_str(const struct reconnect_evt *evt, char buf[16])
 {
+	buf[0] = '\0';
+	if (evt->code != 0U) {
+		(void)snprintk(buf, 16, "req=#%08x ", evt->seq);
+	}
+}
+
+static void reconnect_forget(const struct reconnect_evt *evt)
+{
+	char req[16];
 	int err;
 
 	if (link != NULL) {
@@ -671,19 +683,22 @@ static void reconnect_forget(void)
 	rc_init(&pol, &rc_cfg);
 	deadline = -1;
 	step_deadline = -1;
-	printk("forget: bond deleted (err %d), waiting for a pairing\n", err);
+	req_str(evt, req);
+	printk("forget: %sbond deleted (err %d), waiting for a pairing\n", req, err);
 }
 
-static void reconnect_status(void)
+static void reconnect_status(const struct reconnect_evt *evt)
 {
 	struct tone_cfg tone;
 	char addr[BT_ADDR_STR_LEN];
+	char req[16];
 
+	req_str(evt, req);
 	codec_tone_get(&tone);
 	bt_addr_to_str(&peer, addr, sizeof(addr));
-	printk("status: bond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
+	printk("status: %sbond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
 	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u\n",
-	       have_bond ? "yes" : "no", have_bond ? addr : "-",
+	       req, have_bond ? "yes" : "no", have_bond ? addr : "-",
 	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
 	       page_mode_name[pol.page_mode], pol.auth_failures,
 	       active_sco_conn == NULL ? "down"
@@ -834,10 +849,10 @@ static void reconnect_dispatch(const struct reconnect_evt *evt)
 		reconnect_sdp_done(evt->obj, evt->code);
 		break;
 	case RECONNECT_EVT_FORGET:
-		reconnect_forget();
+		reconnect_forget(evt);
 		break;
 	case RECONNECT_EVT_STATUS:
-		reconnect_status();
+		reconnect_status(evt);
 		break;
 	default:
 		break;
@@ -982,21 +997,22 @@ static void reconnect_start(void)
 }
 
 /* Unlike the Bluetooth callbacks, the console thread may wait for room. */
-static void reconnect_post_wait(enum reconnect_evt_type type)
+/* For the console: code says whether the request was tagged, seq is the tag. */
+static void reconnect_post_wait(enum reconnect_evt_type type, bool tagged, uint32_t tag)
 {
-	struct reconnect_evt evt = {.type = type};
+	struct reconnect_evt evt = {.type = type, .code = tagged ? 1U : 0U, .seq = tag};
 
 	(void)k_msgq_put(&reconnect_q, &evt, K_FOREVER);
 }
 
-void app_forget(void)
+void app_forget(bool tagged, uint32_t tag)
 {
-	reconnect_post_wait(RECONNECT_EVT_FORGET);
+	reconnect_post_wait(RECONNECT_EVT_FORGET, tagged, tag);
 }
 
-void app_status(void)
+void app_status(bool tagged, uint32_t tag)
 {
-	reconnect_post_wait(RECONNECT_EVT_STATUS);
+	reconnect_post_wait(RECONNECT_EVT_STATUS, tagged, tag);
 }
 
 static void hf_connected(struct bt_conn *conn, struct bt_hfp_hf *hf)

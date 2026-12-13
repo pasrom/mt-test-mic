@@ -41,6 +41,11 @@ jobs:
       - name: Install 32-bit host libraries for native_sim
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib
 
+      - name: Script tests
+        run: >
+          python3 mt-test-mic/tests/scripts/test_mic_serial.py &&
+          python3 mt-test-mic/tests/mutation/mutate_scripts.py
+
       - name: Unit tests (native_sim, and with AddressSanitizer)
         run: >
           west twister -T mt-test-mic/tests -p native_sim -p native_sim/native/64

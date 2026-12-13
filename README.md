@@ -74,6 +74,16 @@ no harm.
 
 115200 baud. One command per line; each is answered with `cmd: ok <line>` or
 `cmd: error <errno> <line>`. Settings are not stored and start over at a reset.
+A line may end with a request tag, `#` and exactly 8 hex digits
+(`status #00c0ffee`); the `status:` and `forget:` answers then start with
+`req=#00c0ffee`, and so does the line that gives the reason for a refused
+command, where there is one. `mic_serial.py` tags every line and takes only
+answers with its tag. A tag of another length is refused like any bad argument
+(`cmd: error -22`). Scripts and firmware must match: a `mic_serial.py`
+that sends tags of another form, such as one from before the 8-digit tags,
+falls back to untagged lines against this firmware and only warns ("the
+firmware takes no request tag"), and its answers are then not tied to the
+request.
 
 | Command | Effect |
 |---|---|
