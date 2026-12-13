@@ -21,6 +21,9 @@
 #include <zephyr/bluetooth/classic/hfp_hf.h>
 
 #include "voice.h"
+#if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
+#include "msbc.h"
+#endif
 
 static struct bt_sco_stream voice_stream;
 static uint8_t selected_codec_id;
@@ -257,6 +260,14 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 		if (selected_codec_id == BT_HFP_HF_CODEC_CVSD) {
 			cvsd_encode(tx_buf, data, pcm_len);
 		}
+#if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
+		if (selected_codec_id == BT_HFP_HF_CODEC_MSBC) {
+			err = msbc_encode_buf((const int16_t *)data, tx_buf);
+			if (err < 0) {
+				printk("mSBC encode failed: %d\n", err);
+			}
+		}
+#endif
 
 		if (!is_silence_data) {
 			k_mutex_lock(&voice_tx_mutex, K_FOREVER);
@@ -264,10 +275,15 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 			k_mutex_unlock(&voice_tx_mutex);
 		}
 
-		err = bt_sco_stream_send(&voice_stream, tx_buf);
-		if (err < 0) {
+		if (tx_buf->len == 0U) {
+			/* Nothing was encoded: skip this interval. */
 			net_buf_unref(tx_buf);
-			printk("Failed to send SCO data: %d\n", err);
+		} else {
+			err = bt_sco_stream_send(&voice_stream, tx_buf);
+			if (err < 0) {
+				net_buf_unref(tx_buf);
+				printk("Failed to send SCO data: %d\n", err);
+			}
 		}
 
 		last_sent_time += sco_trans_interval;
@@ -285,6 +301,11 @@ static void voice_rx_cb(struct bt_sco_stream *stream, uint8_t flag, struct net_b
 	ARG_UNUSED(stream);
 
 	if (!atomic_test_bit(&flags, VOICE_OVER_HCI_STARTED)) {
+		return;
+	}
+
+	if (selected_codec_id != BT_HFP_HF_CODEC_CVSD) {
+		/* No mSBC decoder: the downlink is dropped. */
 		return;
 	}
 
@@ -330,6 +351,11 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 
 	if (air_mode == BT_HCI_CODING_FORMAT_CVSD) {
 		frequency = 8; /* KHz*/
+		codec_id = BT_HFP_HF_CODEC_CVSD;
+	} else if (IS_ENABLED(CONFIG_APP_HFP_HF_MSBC_OVER_HCI) &&
+		   air_mode == BT_HCI_CODING_FORMAT_TRANSPARENT &&
+		   codec_id == BT_HFP_HF_CODEC_MSBC) {
+		frequency = 16; /* KHz*/
 	} else {
 		return -EINVAL;
 	}
@@ -360,10 +386,24 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 	 * for non-controller-offload modes; therefore, corresponding modifications will be
 	 * required here when support for non-controller-offload modes is added later.
 	 */
+#if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
+	if (codec_id == BT_HFP_HF_CODEC_MSBC) {
+		/* One 60-byte mSBC packet carries 120 samples, so it only fits a 7.5 ms link. */
+		if (pcm_samples != MSBC_PCM_SAMPLES || sco_mtu < MSBC_SCO_PKT_LEN) {
+			printk("mSBC needs a 7.5 ms link and MTU >= %u (%u samples, MTU %u)\n",
+			       MSBC_SCO_PKT_LEN, pcm_samples, sco_mtu);
+			return -EINVAL;
+		}
+		msbc_enc_init();
+	} else
+#endif
 	if (pcm_len > sco_mtu) {
 		printk("PCM chunk exceeds SCO MTU (%u > %u)\n", pcm_len, sco_mtu);
 		return -EMSGSIZE;
 	}
+
+	printk("voice: codec %u, %u samples per %u us, SCO MTU %u\n", codec_id, pcm_samples,
+	       sco_trans_interval, sco_mtu);
 
 	selected_codec_id = codec_id;
 

@@ -42,6 +42,16 @@ config VOICE_TX_THREAD_PRIO
 	help
 	  Controls the VOICE TX thread priority
 
+config APP_HFP_HF_MSBC_OVER_HCI
+	bool "mSBC uplink for voice over HCI"
+	depends on BT_VOICE_OVER_HCI
+	select BT_HFP_HF_CODEC_NEG
+	select BT_HFP_HF_CODEC_MSBC
+	select LIBSBC
+	help
+	  Offer mSBC in the codec negotiation and encode the uplink in the
+	  host when the link is transparent. The downlink is not decoded.
+
 config APP_CODEC_TONE_FREQ
 	int "Test tone frequency in Hz"
 	default 1000
