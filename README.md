@@ -62,6 +62,7 @@ export PYTHON=python3                     # a Python with pyserial and numpy
 | `pair.sh` | Pair from scratch on both sides: `forget` on the board, unpair on the Mac, pair, connect. |
 | `measure.sh [SECONDS] [OUT.wav]` | Record the board on the Mac and print rate, level and frequency. |
 | `hil.sh [--flash BUILD_DIR] [--erase] [--cvsd]` | Hardware-in-the-loop test, exit code 0 on pass (see below). |
+| `clip.sh AUDIO_FILE` | Store an audio file as the clip for `play clip` (see below). |
 | `mic_serial.py PORT cmd LINE...` | Send console commands and print the answers, without resetting the board. |
 
 Never remove the pairing on the Mac alone. A board that still holds its bond goes on paging
@@ -87,14 +88,29 @@ request.
 
 | Command | Effect |
 |---|---|
-| `mute` / `unmute` | Silence (digital zeros) instead of the tone, and back. |
+| `mute` / `unmute` | Silence (digital zeros) instead of the tone or the clip, and back. A clip waits at its position while muted. |
 | `tone <hz> [amp]` | Tone frequency, 20 to 7000 Hz, and optionally its peak amplitude, 0 to 32767 (default 1000 Hz, 8000). A tone at or above half the link's sample rate (4000 Hz on CVSD) is sent as silence. |
-| `gap <ms>` | Silence for 1 to 60000 ms from now. |
+| `gap <ms>` | Silence for 1 to 60000 ms from now; a clip waits at its position and goes on after the gap. |
 | `forget` | Delete the stored pairing, stop paging, wait to be paired again. |
-| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings, and what the audio link sent: `tx` packets the host reported sent, `fill` intervals filled with silence for lack of audio, `nobuf` intervals without a free TX buffer, `tx_err` packets that failed to encode or to queue; `sco_seen` audio links that reached the board since boot, `voice_fail` the last step that failed on one, with its error and the number of the link it failed on (`voice_init/connect:-16@3`; `none`, or `never` if no audio link came at all). |
+| `play clip` / `play stop` | Send the clip stored in flash instead of the tone, and back to the tone. On a link that does not run mSBC, or without a valid clip, `play clip` is answered with `cmd: error` and a `play:` line with the reason. |
+| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings, and what the audio link sent: `tx` packets the host reported sent, `fill` intervals filled with silence for lack of audio, `nobuf` intervals without a free TX buffer, `tx_err` packets that failed to encode or to queue; `sco_seen` audio links that reached the board since boot, `voice_fail` the last step that failed on one, with its error and the number of the link it failed on (`voice_init/connect:-16@3`; `none`, or `never` if no audio link came at all); in builds with them also the clip (`clip=<sha256>`, play state, frames sent, underruns) and the A2DP sink. |
 
 Opening the port does not reset the board when DTR and RTS are released in the right
 order, which `mic_serial.py` does; some terminal programs reset it.
+
+## Clip
+
+The board can send a prepared recording, such as speech, instead of the tone.
+`scripts/clip.sh AUDIO_FILE` encodes it to mSBC frames on the Mac and writes them
+with esptool to `clip_partition`. The firmware and the bond stay as they are, and
+nothing is written when `status` already shows the same `clip=<sha256>`. The board
+sends the frames as they are, one per SCO interval, so a clip plays bit-exact.
+
+For this the board overlay changes the flash layout of the ESP32 DevKitC (4 MB): it drops
+the second image slot and the app CPU partitions, and gives the freed 2240 KiB from
+0x170000 to `clip_partition`. That holds about 300 s; `clip.sh` refuses a longer clip,
+since the storage partition with the bond starts right after it. A board flashed with
+this layout should be erased once (`flash.sh --erase`) when coming from another one.
 
 ## Measure
 

@@ -22,6 +22,11 @@ struct tone_cfg {
 	int64_t gap_until_ms;
 };
 
+/* Whether the console holds the uplink silent: muted, or within a gap. The
+ * tone and the clip both stay silent then.
+ */
+bool tone_held(const struct tone_cfg *cfg, int64_t now_ms);
+
 /* Fill n mono samples at rate Hz. The phase goes on across calls and also
  * while the output is silent, so the tone resumes without a jump in frequency.
  */

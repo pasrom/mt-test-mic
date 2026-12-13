@@ -19,6 +19,13 @@ enum cmd_type {
 	CMD_GAP,
 	CMD_FORGET,
 	CMD_STATUS,
+	/* play clip | play stop */
+	CMD_PLAY,
+};
+
+enum cmd_play {
+	CMD_PLAY_CLIP,
+	CMD_PLAY_STOP,
 };
 
 #define CMD_TONE_HZ_MIN 20U
@@ -38,6 +45,7 @@ struct cmd {
 	uint32_t hz;
 	int32_t amp;
 	uint32_t ms;
+	enum cmd_play play;
 	/* "#<CMD_TAG_DIGITS hex digits>" as the last token: a request tag that the
 	 * answers repeat, so that the host can tell them from older lines.
 	 */

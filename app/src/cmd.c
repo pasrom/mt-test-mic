@@ -117,6 +117,7 @@ int cmd_parse(const char *line, struct cmd *out)
 	} cmds[] = {
 		{"mute", CMD_MUTE, 0},     {"unmute", CMD_UNMUTE, 0}, {"tone", CMD_TONE, MOST_ARGS},
 		{"gap", CMD_GAP, 1},       {"forget", CMD_FORGET, 0}, {"status", CMD_STATUS, 0},
+		{"play", CMD_PLAY, 1},
 	};
 	/* Tokens that are not there stay empty: an empty line has an empty
 	 * command name, which matches none, and a missing number is an empty
@@ -165,6 +166,15 @@ int cmd_parse(const char *line, struct cmd *out)
 			return err;
 		case CMD_GAP:
 			return parse_uint(tok[1], CMD_GAP_MS_MIN, CMD_GAP_MS_MAX, &out->ms);
+		case CMD_PLAY:
+			if (strcmp(tok[1], "clip") == 0) {
+				out->play = CMD_PLAY_CLIP;
+			} else if (strcmp(tok[1], "stop") == 0) {
+				out->play = CMD_PLAY_STOP;
+			} else {
+				return -EINVAL;
+			}
+			return 0;
 		default:
 			return 0;
 		}

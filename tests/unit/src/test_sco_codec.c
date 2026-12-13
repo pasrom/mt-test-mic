@@ -49,3 +49,13 @@ ZTEST(sco_codec, test_after_init)
 	zassert_str_equal(sco_codec_after_init("lc3-swb", -EINVAL), "lc3-swb");
 	zassert_str_equal(sco_codec_after_init("other", -EINVAL), "other");
 }
+
+ZTEST(sco_codec, test_clip_gate)
+{
+	zassert_true(sco_codec_allows_clip("down"));
+	zassert_true(sco_codec_allows_clip("msbc"));
+	zassert_false(sco_codec_allows_clip("cvsd"));
+	zassert_false(sco_codec_allows_clip("lc3-swb"));
+	zassert_false(sco_codec_allows_clip("other"));
+	zassert_false(sco_codec_allows_clip("error"));
+}

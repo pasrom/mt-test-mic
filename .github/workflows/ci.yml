@@ -44,7 +44,9 @@ jobs:
       - name: Script tests
         run: >
           python3 mt-test-mic/tests/scripts/test_mic_serial.py &&
-          python3 mt-test-mic/tests/mutation/mutate_scripts.py
+          python3 mt-test-mic/tests/mutation/mutate_scripts.py &&
+          python3 mt-test-mic/tests/scripts/test_clip_image.py &&
+          sh mt-test-mic/tests/scripts/test_clip_sh.sh
 
       - name: Unit tests (native_sim, and with AddressSanitizer)
         run: >

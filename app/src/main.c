@@ -42,6 +42,9 @@ static const char *sco_codec = "down";
 #if defined(CONFIG_APP_A2DP_SINK)
 #include "a2dp_sink.h"
 #endif
+#if defined(CONFIG_APP_CLIP)
+#include "uplink.h"
+#endif
 
 /* Reconnect to the bonded AG: page it, find its RFCOMM channel, open the SLC.
  *
@@ -728,6 +731,9 @@ static void status_extra(char *buf, size_t size)
 #if defined(CONFIG_APP_A2DP_SINK)
 	a2dp_sink_status(buf + strlen(buf), size - strlen(buf));
 #endif
+#if defined(CONFIG_APP_CLIP)
+	uplink_status(buf + strlen(buf), size - strlen(buf));
+#endif
 }
 
 /* Audio links seen since boot and the last step that failed on one. Set by
@@ -743,7 +749,7 @@ static void reconnect_status(const struct reconnect_evt *evt)
 	char fail[48];
 	char addr[BT_ADDR_STR_LEN];
 	char req[16];
-	char extra[192];
+	char extra[256];
 
 	req_str(evt, req);
 	codec_tone_get(&tone);
@@ -1086,6 +1092,11 @@ void app_status(bool tagged, uint32_t tag)
 	reconnect_post_wait(RECONNECT_EVT_STATUS, tagged, tag);
 }
 
+const char *app_sco_codec(void)
+{
+	return sco_codec;
+}
+
 BUILD_ASSERT(SCO_AIR_CVSD == BT_HCI_CODING_FORMAT_CVSD);
 BUILD_ASSERT(SCO_AIR_TRANSPARENT == BT_HCI_CODING_FORMAT_TRANSPARENT);
 BUILD_ASSERT(SCO_CODEC_MSBC == BT_HFP_HF_CODEC_MSBC);
@@ -1379,6 +1390,9 @@ int main(void)
 {
 	int err;
 
+#if defined(CONFIG_APP_CLIP)
+	(void)uplink_init();
+#endif
 	handsfree_enable();
 
 	err = bt_enable(bt_ready);

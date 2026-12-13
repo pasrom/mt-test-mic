@@ -11,12 +11,18 @@ target_sources(app PRIVATE
   src/test_tone.c
   src/test_cmd.c
   src/test_msbc.c
+  src/test_frame_ring.c
+  src/test_clip_fmt.c
+  src/test_uplink_play.c
   src/test_sco_codec.c
   src/test_sco_fail.c
   ${APP_SRC}/reconnect_policy.c
   ${APP_SRC}/tone.c
   ${APP_SRC}/cmd.c
   ${APP_SRC}/msbc.c
+  ${APP_SRC}/frame_ring.c
+  ${APP_SRC}/clip_fmt.c
+  ${APP_SRC}/uplink_play.c
   ${APP_SRC}/sco_codec.c
   ${APP_SRC}/sco_fail.c
 )

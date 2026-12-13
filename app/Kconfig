@@ -59,6 +59,24 @@ config APP_A2DP_SINK
 	  Register an SBC sink, so that the peer also sees a headset that
 	  plays media. The media is counted and dropped.
 
+config APP_CLIP
+	bool "Play a prepared mSBC clip from flash"
+	depends on APP_HFP_HF_MSBC_OVER_HCI
+	depends on $(dt_nodelabel_enabled,clip_partition)
+	default y
+	select CRC
+	help
+	  "play clip" sends the frames stored in the clip partition instead
+	  of the tone, one per SCO interval, without encoding them. See
+	  scripts/clip.sh for writing a clip.
+
+config APP_CLIP_AUTOPLAY
+	bool "Play the clip from its start whenever an mSBC link starts"
+	depends on APP_CLIP
+	help
+	  For tests without the serial console: every recording on the
+	  peer then carries the clip.
+
 menu "Reconnect to the bonded audio gateway"
 
 # With a stored bond, page the bonded peer, look up its Hands-Free

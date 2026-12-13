@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* What an audio (SCO) link carries.
+/* What an audio (SCO) link carries, and whether the clip can be sent over it.
  * Without Bluetooth headers, for the unit tests; main.c checks that the
  * values match the Zephyr ones.
  */
@@ -31,5 +31,9 @@ const char *sco_codec_of(uint8_t air_mode, uint8_t codec_id);
  * grow); otherwise the name as it is.
  */
 const char *sco_codec_after_init(const char *codec, int err);
+/* Whether "play clip" may start with a link in this state ("down" or one of
+ * the names above): with no link yet, or on mSBC.
+ */
+bool sco_codec_allows_clip(const char *codec);
 
 #endif /* MT_TEST_MIC_SCO_CODEC_H_ */

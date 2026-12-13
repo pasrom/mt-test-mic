@@ -23,6 +23,11 @@ const char *sco_codec_of(uint8_t air_mode, uint8_t codec_id)
 	return "other";
 }
 
+bool sco_codec_allows_clip(const char *codec)
+{
+	return strcmp(codec, "down") == 0 || strcmp(codec, "msbc") == 0;
+}
+
 const char *sco_codec_after_init(const char *codec, int err)
 {
 	if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {

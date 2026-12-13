@@ -17,3 +17,4 @@ target_sources(app PRIVATE
 )
 target_sources_ifdef(CONFIG_APP_HFP_HF_MSBC_OVER_HCI app PRIVATE src/msbc.c)
 target_sources_ifdef(CONFIG_APP_A2DP_SINK app PRIVATE src/a2dp_sink.c)
+target_sources_ifdef(CONFIG_APP_CLIP app PRIVATE src/uplink.c src/uplink_play.c src/frame_ring.c src/clip_fmt.c)

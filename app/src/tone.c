@@ -13,8 +13,7 @@ void tone_fill(float *phase, const struct tone_cfg *cfg, uint32_t rate, int64_t 
 {
 	const float step = TWO_PI * (float)cfg->freq_hz / (float)rate;
 	/* A tone at or above half the sample rate would alias: silence instead. */
-	const bool silent =
-		cfg->muted || now_ms < cfg->gap_until_ms || 2U * cfg->freq_hz >= rate;
+	const bool silent = tone_held(cfg, now_ms) || 2U * cfg->freq_hz >= rate;
 
 	for (size_t i = 0; i < n; i++) {
 		out[i] = silent ? 0 : (int16_t)((float)cfg->amplitude * sinf(*phase));
@@ -23,4 +22,9 @@ void tone_fill(float *phase, const struct tone_cfg *cfg, uint32_t rate, int64_t 
 			*phase -= TWO_PI;
 		}
 	}
+}
+
+bool tone_held(const struct tone_cfg *cfg, int64_t now_ms)
+{
+	return cfg->muted || now_ms < cfg->gap_until_ms;
 }

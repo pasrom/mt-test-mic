@@ -131,3 +131,16 @@ ZTEST(tone, test_phase_stays_in_one_period)
 		zassert_true(phase >= 0.0f && phase <= 6.2832f, "phase %f", (double)phase);
 	}
 }
+
+ZTEST(tone, test_held)
+{
+	struct tone_cfg cfg = {.freq_hz = 1000U, .amplitude = 8000U};
+
+	zassert_false(tone_held(&cfg, 0));
+	cfg.muted = true;
+	zassert_true(tone_held(&cfg, 0));
+	cfg.muted = false;
+	cfg.gap_until_ms = 100;
+	zassert_true(tone_held(&cfg, 99));
+	zassert_false(tone_held(&cfg, 100));
+}

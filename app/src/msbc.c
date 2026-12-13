@@ -20,7 +20,6 @@
 /* HFP 1.7, 5.7.2: H2 synchronization header, 0x01 then the sequence number pattern. */
 #define MSBC_H2_SYNC       0x01U
 #define MSBC_H2_HDR_LEN    2U
-#define MSBC_SBC_FRAME_LEN 57U
 #define MSBC_PAD_LEN       1U
 #define MSBC_BITRATE_KBPS  62U
 
@@ -50,6 +49,13 @@ void msbc_enc_init(void)
 	msbc_seq = 0;
 }
 
+static void msbc_h2(uint8_t *pkt)
+{
+	pkt[0] = MSBC_H2_SYNC;
+	pkt[1] = msbc_h2_sn[msbc_seq];
+	msbc_seq = (msbc_seq + 1U) & 0x03U;
+}
+
 int msbc_encode(const int16_t *pcm_in, uint8_t *pkt_out)
 {
 	uint32_t encoded;
@@ -61,10 +67,7 @@ int msbc_encode(const int16_t *pcm_in, uint8_t *pkt_out)
 		return -EIO;
 	}
 
-	pkt_out[0] = MSBC_H2_SYNC;
-	pkt_out[1] = msbc_h2_sn[msbc_seq];
-	msbc_seq = (msbc_seq + 1U) & 0x03U;
-
+	msbc_h2(pkt_out);
 	return MSBC_SCO_PKT_LEN;
 }
 
@@ -84,4 +87,19 @@ int msbc_encode_buf(const int16_t *pcm_in, struct net_buf *buf)
 	(void)net_buf_add(buf, MSBC_SCO_PKT_LEN);
 
 	return err;
+}
+
+int msbc_pack_buf(const uint8_t *frame, struct net_buf *buf)
+{
+	uint8_t *pkt;
+
+	if (net_buf_tailroom(buf) < MSBC_SCO_PKT_LEN) {
+		return -ENOMEM;
+	}
+
+	pkt = net_buf_add(buf, MSBC_SCO_PKT_LEN);
+	msbc_h2(pkt);
+	memcpy(&pkt[MSBC_H2_HDR_LEN], frame, MSBC_SBC_FRAME_LEN);
+	pkt[MSBC_SCO_PKT_LEN - MSBC_PAD_LEN] = 0U;
+	return MSBC_SCO_PKT_LEN;
 }

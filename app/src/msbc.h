@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* mSBC encoder for the uplink, reduced from the wrapper proposed for
+ * samples/bluetooth/classic/common/msbc.h (encoder half only), with
+ * msbc_pack_buf() added for frames encoded ahead of time.
+ */
+
 #ifndef ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_MSBC_H_
 #define ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_MSBC_H_
 
@@ -35,5 +40,15 @@ int msbc_encode(const int16_t *pcm_in, uint8_t *pkt_out);
  *  @return MSBC_SCO_PKT_LEN, or a negative errno.
  */
 int msbc_encode_buf(const int16_t *pcm_in, struct net_buf *buf);
+
+/** Length of the SBC frame inside the packet. */
+#define MSBC_SBC_FRAME_LEN 57U
+
+/** Wrap one encoded MSBC_SBC_FRAME_LEN byte frame into an SCO payload and append
+ *  it to buf. The H2 sequence number goes on from msbc_encode_buf().
+ *
+ *  @return MSBC_SCO_PKT_LEN, or -ENOMEM when buf has no room.
+ */
+int msbc_pack_buf(const uint8_t *frame, struct net_buf *buf);
 
 #endif /* ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_MSBC_H_ */

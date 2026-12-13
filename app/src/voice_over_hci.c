@@ -20,9 +20,14 @@
 #include <zephyr/bluetooth/classic/sco.h>
 #include <zephyr/bluetooth/classic/hfp_hf.h>
 
+#include "codec_tone.h"
+#include "uplink.h"
 #include "voice.h"
 #if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
 #include "msbc.h"
+
+/* The uplink hands out frames of the clip as they are packed. */
+BUILD_ASSERT(MSBC_SBC_FRAME_LEN == FRAME_RING_FRAME_LEN);
 #endif
 
 static struct bt_sco_stream voice_stream;
@@ -202,6 +207,12 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	while (true) {
+		/* What the mSBC uplink sends this interval; a clip frame is
+		 * counted once it was sent.
+		 */
+		enum uplink_src src = UPLINK_SRC_TONE;
+		uint32_t gen = 0U;
+
 		(void)k_sem_take(&voice_tx_sem, timeout);
 
 		if (!atomic_test_bit(&flags, VOICE_OVER_HCI_STARTED)) {
@@ -285,7 +296,23 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 		}
 #if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
 		if (selected_codec_id == BT_HFP_HF_CODEC_MSBC) {
-			err = msbc_encode_buf((const int16_t *)data, tx_buf);
+			static uint8_t frame[MSBC_SBC_FRAME_LEN];
+			struct tone_cfg tone;
+
+			codec_tone_get(&tone);
+			src = uplink_next(frame, tone_held(&tone, k_uptime_get()), &gen);
+			switch (src) {
+			case UPLINK_SRC_FRAME:
+				err = msbc_pack_buf(frame, tx_buf);
+				break;
+			case UPLINK_SRC_SILENCE:
+				memset(temp_buffer, 0, pcm_len);
+				err = msbc_encode_buf((const int16_t *)temp_buffer, tx_buf);
+				break;
+			default:
+				err = msbc_encode_buf((const int16_t *)data, tx_buf);
+				break;
+			}
 			if (err < 0) {
 				atomic_inc(&tx_err);
 				printk("mSBC encode failed: %d\n", err);
@@ -308,6 +335,8 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 				atomic_inc(&tx_err);
 				net_buf_unref(tx_buf);
 				printk("Failed to send SCO data: %d\n", err);
+			} else if (src == UPLINK_SRC_FRAME) {
+				uplink_sent(gen);
 			}
 		}
 
@@ -436,6 +465,7 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 			return init_failed("msbc_link", -EINVAL);
 		}
 		msbc_enc_init();
+		uplink_sco_started();
 	} else
 #endif
 	if (pcm_len > sco_mtu) {

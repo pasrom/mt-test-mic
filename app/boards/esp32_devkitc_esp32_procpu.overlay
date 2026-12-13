@@ -1,0 +1,22 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Without MCUboot and without an image for the APP CPU, the second image slot
+ * and the APP CPU slots are not used. Their 2240 KiB hold the audio clip.
+ * scripts/clip.sh and scripts/clip_image.py repeat offset and size; a test in
+ * tests/scripts checks that they agree.
+ */
+
+/delete-node/ &slot1_partition;
+/delete-node/ &slot0_appcpu_partition;
+/delete-node/ &slot1_appcpu_partition;
+
+&flash0 {
+	partitions {
+		clip_partition: partition@170000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x170000 DT_SIZE_K(2240)>;
+			label = "clip";
+		};
+	};
+};

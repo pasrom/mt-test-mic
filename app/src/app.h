@@ -18,4 +18,7 @@ void app_forget(bool tagged, uint32_t tag);
  */
 void app_status(bool tagged, uint32_t tag);
 
+/* What the audio link carries: "down", "error" or a name from sco_codec_of(). */
+const char *app_sco_codec(void);
+
 #endif /* MT_TEST_MIC_APP_H_ */

@@ -111,3 +111,38 @@ ZTEST(msbc, test_encode_buf_appends_packet)
 	zassert_equal(buf->len, MSBC_SCO_PKT_LEN);
 	net_buf_unref(buf);
 }
+
+ZTEST(msbc, test_pack_buf_wraps_a_prepared_frame)
+{
+	static const uint8_t h2_sn[] = {0x08, 0x38, 0xc8, 0xf8};
+	uint8_t frame[MSBC_SBC_FRAME_LEN];
+	struct net_buf *buf;
+
+	for (size_t i = 0; i < sizeof(frame); i++) {
+		frame[i] = (uint8_t)(0xad + i);
+	}
+
+	msbc_enc_init();
+	/* Encoded and prepared frames share one H2 sequence. */
+	for (int i = 0; i < 6; i++) {
+		buf = net_buf_alloc(&pkt_pool, K_NO_WAIT);
+		zassert_not_null(buf);
+		/* Not zero, so that a pad byte left alone shows. */
+		memset(net_buf_tail(buf), 0xff, net_buf_tailroom(buf));
+		if (i == 2) {
+			zassert_equal(msbc_encode_buf(pcm, buf), MSBC_SCO_PKT_LEN);
+		} else {
+			zassert_equal(msbc_pack_buf(frame, buf), MSBC_SCO_PKT_LEN);
+			zassert_mem_equal(&buf->data[2], frame, sizeof(frame));
+			zassert_equal(buf->data[MSBC_SCO_PKT_LEN - 1], 0);
+		}
+		zassert_equal(buf->len, MSBC_SCO_PKT_LEN);
+		zassert_equal(buf->data[0], 0x01);
+		zassert_equal(buf->data[1], h2_sn[i % 4], "packet %d", i);
+
+		/* No room for a second packet: refused, nothing claimed. */
+		zassert_equal(msbc_pack_buf(frame, buf), -ENOMEM);
+		zassert_equal(buf->len, MSBC_SCO_PKT_LEN);
+		net_buf_unref(buf);
+	}
+}

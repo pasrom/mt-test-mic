@@ -176,3 +176,16 @@ ZTEST(cmd, test_bad_tag)
 	zassert_equal(cmd_parse("#00000001", &c), -EINVAL);
 	zassert_equal(cmd_parse("mute #00000001 #00000002", &c), -EINVAL);
 }
+
+ZTEST(cmd, test_play)
+{
+	struct cmd c = parse_ok("play clip");
+
+	zassert_equal(c.type, CMD_PLAY);
+	zassert_equal(c.play, CMD_PLAY_CLIP);
+	zassert_equal(parse_ok(" play  stop\r\n").play, CMD_PLAY_STOP);
+	parse_err("play", -EINVAL);
+	parse_err("play tone", -EINVAL);
+	parse_err("play clip now", -EINVAL);
+	parse_err("play CLIP", -EINVAL);
+}
