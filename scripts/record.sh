@@ -22,7 +22,9 @@ rm -f "$out"
 ffmpeg -hide_banner -loglevel info -nostats -y -f avfoundation -i ":$idx" -ss "$preroll" -t "$secs" -ac 1 \
 	-c:a pcm_s16le "$out" 2> "$out.log" &
 rp=$!
-( sleep $((secs + 9)); kill -9 $rp 2>/dev/null ) &
+# The recording takes secs + preroll; the watchdog allows 9 s more.
+wd=$(awk -v s="$secs" -v p="$preroll" 'BEGIN { w = s + p + 9; print (w == int(w)) ? w : int(w) + 1 }')
+( sleep "$wd"; kill -9 $rp 2>/dev/null ) &
 wp=$!
 wait $rp
 rc=$?
