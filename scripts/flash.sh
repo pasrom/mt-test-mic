@@ -18,9 +18,18 @@ if [ "${1:-}" = "--erase" ]; then
 	shift
 fi
 build=${1:-build}
-if [ -z "$erase" ] && ! mac_paired; then
-	echo "the Mac holds no pairing with the board: erasing the board's bond too"
-	erase=--erase
+if [ -z "$erase" ]; then
+	paired=0
+	mac_paired || paired=$?
+	if [ "$paired" = 2 ]; then
+		echo "cannot read the Mac's pairings (blueutil failed): not flashing;" \
+			"pass --erase to erase the board anyway" >&2
+		exit 1
+	fi
+	if [ "$paired" = 1 ]; then
+		echo "the Mac holds no pairing with the board: erasing the board's bond too"
+		erase=--erase
+	fi
 fi
 west flash -d "$build" --esp-device "$MIC_PORT" $erase
 if [ -n "$erase" ]; then

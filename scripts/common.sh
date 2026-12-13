@@ -10,8 +10,12 @@
 MIC_NAME=${MIC_NAME:-MT Test Mic}
 PYTHON=${PYTHON:-python3}
 
-# Whether this Mac holds a pairing with the board.
-mac_paired() { blueutil --paired | grep -qi "address: $MIC_ADDR"; }
+# Whether this Mac holds a pairing with the board: 0 yes, 1 no, 2 unknown
+# (blueutil failed).
+mac_paired() {
+	_paired=$(blueutil --paired) || return 2
+	printf '%s\n' "$_paired" | grep -qi "address: $MIC_ADDR"
+}
 
 SCRIPTS=$(cd "$(dirname "$0")" && pwd)
 
