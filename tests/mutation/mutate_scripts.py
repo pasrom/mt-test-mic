@@ -31,6 +31,9 @@ MUTATIONS = [
     MIC + ("deadline[0] = time.monotonic() + REASON_TIMEOUT",
            "deadline[0] = time.monotonic() + ANSWER_TIMEOUT"),
     MIC + ("return send(s, text, None)", "return answer"),
+    MIC + ("            if tries == 1:", "            if False:"),
+    MIC + ("for attempt in range(tries):", "for attempt in range(3):"),
+    MIC + ('if action == "cmd" and args[:1] == ["--once"]:', "if False:"),
 ]
 
 

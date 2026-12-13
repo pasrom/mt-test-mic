@@ -72,11 +72,11 @@ def old_firmware(line):
     return [f"cmd: ok {line}"]
 
 
-def run(console, *args):
+def run(console, *args, tries=3):
     err = io.StringIO()
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        rc = mic_serial.cmd(console, list(args))
+        rc = mic_serial.cmd(console, list(args), tries=tries)
     return rc, out.getvalue(), err.getvalue()
 
 
@@ -141,6 +141,33 @@ class TagTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("no answer to 'mute'", err)
 
+
+    def test_once_stops_at_the_first_silence(self):
+        c = Console(lambda line: [])
+        rc, _, _ = run(c, "unmute", "gap 1", tries=1)
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(c.written), 1)
+
+    def test_once_from_the_command_line(self):
+        c = Console(lambda line: [])
+        real_open, real_argv = mic_serial.open_port, sys.argv
+        try:
+            mic_serial.open_port = lambda port: c
+            sys.argv = ["mic_serial.py", "/dev/null", "cmd", "--once", "unmute", "gap 1"]
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as end:
+                    mic_serial.main()
+        finally:
+            mic_serial.open_port, sys.argv = real_open, real_argv
+        self.assertEqual(end.exception.code, 1)
+        self.assertEqual(len(c.written), 1)
+        self.assertTrue(c.written[0].startswith("unmute #"))
+
+    def test_retries_without_once(self):
+        c = Console(lambda line: [])
+        rc, _, _ = run(c, "unmute", "gap 1")
+        self.assertEqual(rc, 1)
+        self.assertEqual([w.split()[0] for w in c.written], ["unmute"] * 3 + ["gap"] * 3)
 
 
 def with_noise(reply, before=(), after_first=()):

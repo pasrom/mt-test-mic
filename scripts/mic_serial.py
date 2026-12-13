@@ -3,6 +3,7 @@
 """Talk to the MT Test Mic serial console without resetting the board.
 
 mic_serial.py PORT cmd LINE [LINE...]   send each line, print the answer, exit 1 on an error
+mic_serial.py PORT cmd --once LINE...   the same, one attempt per line, stop at the first unanswered
 mic_serial.py PORT reset                 hard-reset the board (EN over RTS)
 
 Each line goes out with a request tag ("status #001a2b3c"), which the board
@@ -140,18 +141,21 @@ def ask(s, text):
     return answer
 
 
-def cmd(s, args):
+def cmd(s, args, tries=3):
     rc = 0
     for text in args:
         # Every command can be repeated without harm; one whose answer got
         # lost on the serial line is sent again, and the resend is reported.
-        for attempt in range(3):
+        for attempt in range(tries):
             answer = ask(s, text)
             if answer is not None:
                 break
             print(f"no answer to {text!r}, attempt {attempt + 1}", file=sys.stderr)
         if answer is None:
             print(f"no answer to {text!r}", file=sys.stderr)
+            if tries == 1:
+                # A board that does not answer once is not asked further.
+                return 1
             rc = 1
             continue
         print("\n".join(answer))
@@ -165,6 +169,8 @@ def main():
         sys.exit(__doc__)
     port, action, args = sys.argv[1], sys.argv[2], sys.argv[3:]
     s = open_port(port)
+    if action == "cmd" and args[:1] == ["--once"]:
+        sys.exit(cmd(s, args[1:], tries=1))
     if action == "cmd":
         sys.exit(cmd(s, args))
     if action == "reset":

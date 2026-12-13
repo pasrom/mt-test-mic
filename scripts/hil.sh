@@ -27,7 +27,15 @@ while [ $# -gt 0 ]; do
 done
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# A run that stops part way can leave the board muted, in a gap or on 440 Hz:
+# put the console state back (unmuted, no gap, 1000 Hz; "tone" keeps the
+# amplitude) on every exit, in one console call. A board that does not answer
+# at the first attempt is left as it is, so a dead board costs one timeout.
+restore() {
+	# "play stop" last: firmware without the clip refuses it, after the rest.
+	mic cmd --once unmute "gap 1" "tone 1000" "play stop" > /dev/null 2>&1 || true
+}
+trap 'restore; rm -rf "$tmp"' EXIT
 step() { echo "== $*"; }
 fail() { echo "FAIL: $*"; exit 1; }
 # measure NAME SECONDS [analyze.py options]: record and check the rate and length,
