@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.28.0)
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(mt_test_mic)
+
+target_sources(app PRIVATE
+  src/main.c
+  src/codec_tone.c
+  src/tone.c
+  src/voice_over_hci.c
+)

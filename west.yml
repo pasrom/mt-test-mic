@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# West manifest of the MT Test Mic firmware:
+#   west init -m https://github.com/pasrom/mt-test-mic mt-test-mic-workspace
+#   cd mt-test-mic-workspace && west update && west blobs fetch hal_espressif
+
+manifest:
+  remotes:
+    - name: pasrom
+      url-base: https://github.com/pasrom
+
+  projects:
+    # Zephyr with the ESP32 voice over HCI changes (branch mt-test-mic of the fork).
+    - name: zephyr
+      remote: pasrom
+      revision: ee8a794526efba6c55399ef9ff13fd61ec3eef42
+      import:
+        # Only what the ESP32 firmware and the unit tests need.
+        name-allowlist:
+          - cmsis
+          - cmsis_6
+          - hal_espressif
+          - libsbc
+          - mbedtls
+          - tf-psa-crypto
+
+  self:
+    path: mt-test-mic

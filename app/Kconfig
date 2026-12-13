@@ -1,0 +1,55 @@
+# Copyright (c) 2025 NXP
+# SPDX-License-Identifier: Apache-2.0
+#
+# Modified from the Zephyr hands-free sample (samples/bluetooth/classic/handsfree).
+
+source "Kconfig.zephyr"
+
+config AUDIO_TRANSFER_INTERVAL
+	int "Audio transfer interval"
+	default 10
+	range 1 100
+	help
+	  Controls the audio transfer interval.
+
+config VOICE_BUFFERS
+	int "VOICE Buffer Count"
+	default 4
+	help
+	  Controls the initial count of audio data blocks.
+
+config VOICE_RX_THREAD_STACK_SIZE
+	int "VOICE RX thread stack size"
+	default 1024
+	help
+	  Controls the VOICE RX thread stack size in bytes.
+
+config VOICE_TX_THREAD_STACK_SIZE
+	int "VOICE TX thread stack size"
+	default 1024
+	help
+	  Controls the VOICE TX thread stack size in bytes.
+
+config VOICE_RX_THREAD_PRIO
+	int "VOICE RX thread priority"
+	default 4
+	help
+	  Controls the VOICE RX thread priority
+
+config VOICE_TX_THREAD_PRIO
+	int "VOICE TX thread priority"
+	default 3
+	help
+	  Controls the VOICE TX thread priority
+
+config APP_CODEC_TONE_FREQ
+	int "Test tone frequency in Hz"
+	default 1000
+	help
+	  The microphone signal is a generated sine tone; the downlink audio
+	  is discarded.
+
+config APP_CODEC_TONE_AMPLITUDE
+	int "Test tone peak amplitude (16-bit PCM)"
+	default 8000
+	range 0 32767

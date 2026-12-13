@@ -1,0 +1,4 @@
+build/
+twister-out*/
+*.wav
+__pycache__/
