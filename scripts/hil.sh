@@ -5,7 +5,7 @@
 # Hardware-in-the-loop test of a board next to this Mac. Exit 0 when every check
 # passes, 1 at the first that fails. Steps:
 #   1. flash (optional; --erase wipes the bond, see flash.sh)
-#   2. pair from scratch on both sides (pair.sh)
+#   2. pair from scratch on both sides (pair.sh, once more if the Mac could not pair)
 #   3. 5 s recording: 16 kHz (8 kHz with --cvsd), 1000 Hz, level in the window
 #   4. hard reset: the tone must be back within the bound (default 20 s)
 #   5. console: mute gives silence, tone 440 gives 440 Hz, a gap is silent
@@ -57,6 +57,20 @@ measure() {
 	done
 	return 1
 }
+# pair_both: pair.sh, and once more when the Mac could not pair (exit 3). pair.sh
+# starts with "forget" on the board and only then unpairs the Mac, so running it
+# again keeps that order. A board that did not forget, or a pairing without a
+# hands-free connection after it, fails at once: the latter can be a bond that
+# the board did not keep.
+retries=0
+pair_both() {
+	rc=0
+	"$SCRIPTS/pair.sh" || rc=$?
+	[ "$rc" = 3 ] || return "$rc"
+	echo "the Mac could not pair, once more"
+	retries=$((retries + 1))
+	"$SCRIPTS/pair.sh"
+}
 # The tone at a level around the -15.3 dBFS of the default tone.
 measure_tone() { measure "$@" --min-dbfs -17 --max-dbfs -14; }
 
@@ -72,7 +86,7 @@ if [ -n "$build" ]; then
 fi
 
 step "pair on both sides"
-"$SCRIPTS/pair.sh" || fail pairing
+pair_both || fail pairing
 
 step "5 s recording"
 measure_tone tone 5 --expect-hz 1000 || fail "tone"
@@ -108,8 +122,12 @@ mic cmd "gap 1" || fail "gap 1"
 measure_tone after_gap 3 --expect-hz 1000 || fail "tone after the gap"
 
 step "forget and pair again on both sides"
-"$SCRIPTS/pair.sh" || fail "pairing again"
+pair_both || fail "pairing again"
 measure_tone repaired 3 --expect-hz 1000 || fail "tone after pairing again"
 
 mic cmd status
-echo "PASS"
+if [ "$retries" -gt 0 ]; then
+	echo "PASS (pairing retried $retries time(s))"
+else
+	echo "PASS"
+fi
