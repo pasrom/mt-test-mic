@@ -25,6 +25,8 @@
 
 #include "voice.h"
 #include "codec.h"
+#include "app.h"
+#include "codec_tone.h"
 
 static struct bt_conn *active_sco_conn;
 static uint8_t selected_codec_id = BT_HFP_HF_CODEC_CVSD;
@@ -39,10 +41,10 @@ static uint8_t selected_codec_id = BT_HFP_HF_CODEC_CVSD;
  * is handled after that call returned. When and how often the peer is paged
  * is decided in reconnect_policy.c.
  *
- * The stored link key is never deleted here. What the peer says about the
- * key cannot be told from what somebody using the peer's address says, so a
- * failed authentication only makes the paging rare. A new pairing by the
- * peer replaces the key.
+ * The stored link key is never deleted here, only by the console command
+ * "forget". What the peer says about the key cannot be told from what
+ * somebody using the peer's address says, so a failed authentication only
+ * makes the paging rare. A new pairing by the peer replaces the key.
  */
 enum reconnect_evt_type {
 	RECONNECT_EVT_ACL_UP,
@@ -52,6 +54,8 @@ enum reconnect_evt_type {
 	RECONNECT_EVT_SLC_UP,
 	RECONNECT_EVT_SLC_DOWN,
 	RECONNECT_EVT_SDP_DONE,
+	RECONNECT_EVT_FORGET,
+	RECONNECT_EVT_STATUS,
 };
 
 struct reconnect_evt {
@@ -634,6 +638,45 @@ static void reconnect_sdp_done(struct bt_conn *conn, uint8_t channel)
 	}
 }
 
+/* Console "forget": delete the bond, stop paging, wait for a new pairing.
+ * The host closes a link or a page to the bonded peer as it deletes the key;
+ * the ends that are reported then find no bond and start nothing.
+ */
+static void reconnect_forget(void)
+{
+	int err;
+
+	if (link != NULL && !link_up) {
+		/* Our page: cancel it. Its failure is reported as usual. */
+		(void)bt_conn_disconnect(link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	}
+
+	err = bt_br_unpair(NULL);
+	have_bond = false;
+	rc_init(&pol, &rc_cfg);
+	deadline = -1;
+	step_deadline = -1;
+	printk("forget: bond deleted (err %d), waiting for a pairing\n", err);
+}
+
+static void reconnect_status(void)
+{
+	struct tone_cfg tone;
+	char addr[BT_ADDR_STR_LEN];
+
+	codec_tone_get(&tone);
+	bt_addr_to_str(&peer, addr, sizeof(addr));
+	printk("status: bond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
+	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u\n",
+	       have_bond ? "yes" : "no", have_bond ? addr : "-",
+	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
+	       page_mode_name[pol.page_mode], pol.auth_failures,
+	       active_sco_conn == NULL ? "down"
+	       : (selected_codec_id == BT_HFP_HF_CODEC_MSBC) ? "msbc" : "cvsd",
+	       codec_tone_rate(), tone.freq_hz, tone.amplitude, tone.muted ? 1U : 0U,
+	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U);
+}
+
 /* What the state check can find. */
 #define CHECK_LINK_ENDED   BIT(0)
 #define CHECK_PAGE_ENDED   BIT(1)
@@ -775,6 +818,12 @@ static void reconnect_dispatch(const struct reconnect_evt *evt)
 	case RECONNECT_EVT_SDP_DONE:
 		reconnect_sdp_done(evt->obj, evt->code);
 		break;
+	case RECONNECT_EVT_FORGET:
+		reconnect_forget();
+		break;
+	case RECONNECT_EVT_STATUS:
+		reconnect_status();
+		break;
 	default:
 		break;
 	}
@@ -915,6 +964,24 @@ static void reconnect_start(void)
 			K_THREAD_STACK_SIZEOF(reconnect_stack), reconnect_thread, NULL, NULL, NULL,
 			CONFIG_APP_AUTO_RECONNECT_THREAD_PRIO, 0, K_NO_WAIT);
 	k_thread_name_set(&reconnect_thread_data, "reconnect");
+}
+
+/* Unlike the Bluetooth callbacks, the console thread may wait for room. */
+static void reconnect_post_wait(enum reconnect_evt_type type)
+{
+	struct reconnect_evt evt = {.type = type};
+
+	(void)k_msgq_put(&reconnect_q, &evt, K_FOREVER);
+}
+
+void app_forget(void)
+{
+	reconnect_post_wait(RECONNECT_EVT_FORGET);
+}
+
+void app_status(void)
+{
+	reconnect_post_wait(RECONNECT_EVT_STATUS);
 }
 
 static void hf_connected(struct bt_conn *conn, struct bt_hfp_hf *hf)

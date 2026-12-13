@@ -7,11 +7,13 @@
 #include <errno.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/printk.h>
 
 #include <zephyr/bluetooth/hci_types.h>
 
 #include "codec.h"
+#include "codec_tone.h"
 #include "tone.h"
 
 /* Same block layout as the I2S codec: 16-bit stereo, sized for 16 kHz per transfer interval. */
@@ -26,18 +28,53 @@ static uint32_t sample_rate;
 static float phase;
 static uint32_t blocks;
 
-static const struct tone_cfg cfg = {
+/* Changed by the console commands, read by the tone work. */
+static struct k_spinlock cfg_lock;
+static struct tone_cfg cfg = {
 	.freq_hz = CONFIG_APP_CODEC_TONE_FREQ,
 	.amplitude = CONFIG_APP_CODEC_TONE_AMPLITUDE,
 };
 
+void codec_tone_set(uint32_t freq_hz, int32_t amplitude)
+{
+	K_SPINLOCK(&cfg_lock) {
+		cfg.freq_hz = freq_hz;
+		if (amplitude >= 0) {
+			cfg.amplitude = (uint16_t)amplitude;
+		}
+	}
+}
+
+void codec_tone_mute(bool muted)
+{
+	K_SPINLOCK(&cfg_lock) {
+		cfg.muted = muted;
+	}
+}
+
+void codec_tone_gap(uint32_t ms)
+{
+	K_SPINLOCK(&cfg_lock) {
+		cfg.gap_until_ms = k_uptime_get() + ms;
+	}
+}
+
+void codec_tone_get(struct tone_cfg *out)
+{
+	K_SPINLOCK(&cfg_lock) {
+		*out = cfg;
+	}
+}
+
 static void tone_work_handler(struct k_work *work)
 {
 	codec_rx_cb_t cb = codec_rx_cb;
+	struct tone_cfg now_cfg;
 
 	ARG_UNUSED(work);
 
-	tone_fill(&phase, &cfg, sample_rate, k_uptime_get(), mono, BLOCK_FRAMES);
+	codec_tone_get(&now_cfg);
+	tone_fill(&phase, &now_cfg, sample_rate, k_uptime_get(), mono, BLOCK_FRAMES);
 
 	for (size_t i = 0; i < BLOCK_FRAMES; i++) {
 		block[2 * i] = mono[i];
@@ -77,6 +114,11 @@ int codec_init(uint8_t air_mode)
 	phase = 0.0f;
 	blocks = 0U;
 	return 0;
+}
+
+uint32_t codec_tone_rate(void)
+{
+	return sample_rate;
 }
 
 int codec_rx_start(codec_rx_cb_t cb)

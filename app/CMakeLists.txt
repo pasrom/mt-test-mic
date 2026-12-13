@@ -10,5 +10,7 @@ target_sources(app PRIVATE
   src/codec_tone.c
   src/tone.c
   src/voice_over_hci.c
+  src/console.c
+  src/cmd.c
 )
 target_sources_ifdef(CONFIG_APP_HFP_HF_MSBC_OVER_HCI app PRIVATE src/msbc.c)

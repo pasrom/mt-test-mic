@@ -182,13 +182,21 @@ config APP_AUTO_RECONNECT_PEER_GRACE_MS
 endmenu
 
 config APP_CODEC_TONE_FREQ
-	int "Test tone frequency in Hz"
+	int "Test tone frequency in Hz at boot"
 	default 1000
 	help
 	  The microphone signal is a generated sine tone; the downlink audio
-	  is discarded.
+	  is discarded. The console command "tone" changes it at run time.
 
 config APP_CODEC_TONE_AMPLITUDE
-	int "Test tone peak amplitude (16-bit PCM)"
+	int "Test tone peak amplitude (16-bit PCM) at boot"
 	default 8000
 	range 0 32767
+
+config APP_CONSOLE_THREAD_STACK_SIZE
+	int "Console command thread stack size"
+	default 2048
+
+config APP_CONSOLE_THREAD_PRIO
+	int "Console command thread priority"
+	default 8
