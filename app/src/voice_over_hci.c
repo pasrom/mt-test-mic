@@ -34,6 +34,19 @@ static uint32_t pcm_samples;
 static uint32_t sco_trans_interval; /* Unit is us */
 static atomic_t flags;
 
+static atomic_t tx_sent;
+static atomic_t tx_fill;
+static atomic_t tx_nobuf;
+static atomic_t tx_err;
+
+void voice_tx_stats(struct voice_tx_stats *out)
+{
+	out->sent = (uint32_t)atomic_get(&tx_sent);
+	out->fill = (uint32_t)atomic_get(&tx_fill);
+	out->nobuf = (uint32_t)atomic_get(&tx_nobuf);
+	out->err = (uint32_t)atomic_get(&tx_err);
+}
+
 #define VOICE_OVER_HCI_STARTED 1
 
 static K_KERNEL_STACK_MEMBER(voice_tx_thread_stack, CONFIG_VOICE_TX_THREAD_STACK_SIZE);
@@ -205,6 +218,15 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 		if (tx_buf == NULL) {
 			tx_buf = net_buf_alloc(&tx_pool, K_MSEC(CONFIG_AUDIO_TRANSFER_INTERVAL));
 			if (tx_buf == NULL) {
+				atomic_val_t n = atomic_inc(&tx_nobuf);
+
+				/* The first time, then every 100th: at most a line a
+				 * second while no buffer comes back.
+				 */
+				if (n % 100 == 0) {
+					printk("voice: no TX buffer within %u ms (%ld times)\n",
+					       CONFIG_AUDIO_TRANSFER_INTERVAL, (long)n + 1);
+				}
 				continue;
 			}
 			net_buf_reserve(tx_buf, BT_SCO_CHAN_SEND_RESERVE);
@@ -239,6 +261,7 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 		len = ring_buf_size_get(&raw_tx_ringbuf);
 		if (len < pcm_len) {
 			is_silence_data = true;
+			atomic_inc(&tx_fill);
 		}
 
 		if (!is_silence_data) {
@@ -264,6 +287,7 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 		if (selected_codec_id == BT_HFP_HF_CODEC_MSBC) {
 			err = msbc_encode_buf((const int16_t *)data, tx_buf);
 			if (err < 0) {
+				atomic_inc(&tx_err);
 				printk("mSBC encode failed: %d\n", err);
 			}
 		}
@@ -281,6 +305,7 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 		} else {
 			err = bt_sco_stream_send(&voice_stream, tx_buf);
 			if (err < 0) {
+				atomic_inc(&tx_err);
 				net_buf_unref(tx_buf);
 				printk("Failed to send SCO data: %d\n", err);
 			}
@@ -331,6 +356,8 @@ static void voice_rx_cb(struct bt_sco_stream *stream, uint8_t flag, struct net_b
 static void voice_tx_cb(struct bt_sco_stream *stream)
 {
 	ARG_UNUSED(stream);
+	/* A packet went out: bt_sco_stream_send() only queued it. */
+	atomic_inc(&tx_sent);
 }
 
 int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
@@ -406,6 +433,10 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 	       sco_trans_interval, sco_mtu);
 
 	selected_codec_id = codec_id;
+	atomic_clear(&tx_sent);
+	atomic_clear(&tx_fill);
+	atomic_clear(&tx_nobuf);
+	atomic_clear(&tx_err);
 
 	k_mutex_lock(&voice_tx_mutex, K_FOREVER);
 	ring_buf_reset(&raw_tx_ringbuf);

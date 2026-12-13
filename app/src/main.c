@@ -717,21 +717,23 @@ static void reconnect_forget(const struct reconnect_evt *evt)
 
 static void reconnect_status(const struct reconnect_evt *evt)
 {
+	struct voice_tx_stats tx;
 	struct tone_cfg tone;
 	char addr[BT_ADDR_STR_LEN];
 	char req[16];
 
 	req_str(evt, req);
 	codec_tone_get(&tone);
+	voice_tx_stats(&tx);
 	bt_addr_to_str(&peer, addr, sizeof(addr));
 	printk("status: %sbond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
-	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u\n",
+	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u tx=%u fill=%u nobuf=%u tx_err=%u\n",
 	       req, have_bond ? "yes" : "no", have_bond ? addr : "-",
 	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
 	       page_mode_name[pol.page_mode], pol.auth_failures,
 	       sco_codec,
 	       codec_tone_rate(), tone.freq_hz, tone.amplitude, tone.muted ? 1U : 0U,
-	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U);
+	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U, tx.sent, tx.fill, tx.nobuf, tx.err);
 }
 
 /* What the state check can find. */
