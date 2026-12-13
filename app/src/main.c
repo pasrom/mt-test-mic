@@ -127,6 +127,10 @@ static int64_t check_at;
  * acted on if the next check still finds it.
  */
 static uint32_t check_pending;
+/* The link was closed on purpose (forget, or our page answered after it);
+ * the check closes it again while it stays up.
+ */
+static bool link_closing;
 
 NET_BUF_POOL_DEFINE(sdp_discover_pool, 1, 512, CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 
@@ -192,6 +196,7 @@ static void reconnect_link_drop(void)
 		link = NULL;
 	}
 	link_up = false;
+	link_closing = false;
 }
 
 /* Takes over the caller's reference to conn. */
@@ -204,6 +209,7 @@ static void reconnect_link_set(struct bt_conn *conn, bool outgoing)
 		link = conn;
 	}
 	link_up = true;
+	link_closing = false;
 	rc_link_up(&pol, outgoing);
 }
 
@@ -314,6 +320,18 @@ static void reconnect_close_foreign(struct bt_conn *conn)
 	int err = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 
 	printk("Reconnect: closing the link of a peer that is not bonded (err %d)\n", err);
+}
+
+/* Close a link we no longer want and keep closing it: if the disconnect is
+ * refused or lost, the state check finds the link still up and calls this
+ * again.
+ */
+static void reconnect_link_close_again(const char *why)
+{
+	int err = bt_conn_disconnect(link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+
+	link_closing = true;
+	printk("Reconnect: closing the link (%s): err %d\n", why, err);
 }
 
 static void reconnect_page(void)
@@ -442,7 +460,7 @@ static void reconnect_acl_up(struct bt_conn *conn, const bt_addr_t *addr)
 			printk("ACL connected: our page from before forget, closing it\n");
 			paging = false;
 			reconnect_link_set(conn, false);
-			(void)bt_conn_disconnect(link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+			reconnect_link_close_again("our page from before forget");
 			return;
 		case RC_UNBONDED_PAIR:
 			break;
@@ -528,6 +546,10 @@ static void reconnect_bonded(const bt_addr_t *addr)
 	printk("Reconnect: bonded\n");
 	bt_addr_copy(&peer, addr);
 	have_bond = true;
+	/* A link that a pairing ran on is wanted now, even if it was being
+	 * closed (a disconnect after "forget" that the controller refused).
+	 */
+	link_closing = false;
 	rc_bonded(&pol);
 }
 
@@ -675,7 +697,7 @@ static void reconnect_forget(const struct reconnect_evt *evt)
 		 * that is up, bonded or not, is closed; its end is reported as
 		 * usual too. bt_br_unpair() alone closes only bonded ones.
 		 */
-		(void)bt_conn_disconnect(link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+		reconnect_link_close_again("forget");
 	}
 
 	err = bt_br_unpair(NULL);
@@ -715,6 +737,7 @@ static void reconnect_status(const struct reconnect_evt *evt)
 #define CHECK_SLC_ENDED    BIT(4)
 #define CHECK_SLC_STARTED  BIT(5)
 #define CHECK_FOREIGN_LINK BIT(6)
+#define CHECK_STILL_OPEN   BIT(7)
 
 /* Compare the state with what the host and the callbacks say, and repair it
  * as the missing event would have. Runs when the queue is empty: every
@@ -753,6 +776,11 @@ static uint32_t reconnect_check(uint32_t act)
 			if ((act & CHECK_LINK_STARTED) != 0U) {
 				printk("Reconnect: missed the start of the link\n");
 				reconnect_acl_up(bt_conn_ref(link), &peer);
+			}
+		} else if (info.state == BT_CONN_STATE_CONNECTED && link_closing) {
+			differs |= CHECK_STILL_OPEN;
+			if ((act & CHECK_STILL_OPEN) != 0U) {
+				reconnect_link_close_again("still up");
 			}
 		}
 	} else {
