@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: mt-test-mic
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up the Zephyr workspace and SDK
+        uses: zephyrproject-rtos/action-zephyr-setup@cc223fe61661d8573c1cd3f95f72f90cce729ae9 # v1.0.16
+        with:
+          app-path: mt-test-mic
+          toolchains: xtensa-espressif_esp32_zephyr-elf
+
+      - name: Fetch the ESP32 binary blobs
+        run: west blobs fetch hal_espressif
+
+      - name: Install 32-bit host libraries for native_sim
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib
+
+      - name: Unit tests (native_sim, and with AddressSanitizer)
+        run: >
+          west twister -T mt-test-mic/tests -p native_sim -p native_sim/native/64
+          --outdir twister-out-unit --inline-logs
+
+      - name: Firmware builds (mSBC and CVSD-only)
+        run: >
+          west twister -T mt-test-mic/app -p esp32_devkitc/esp32/procpu
+          --outdir twister-out-app --inline-logs
+
+      - name: Mutation check of the unit tests
+        run: python3 mt-test-mic/tests/mutation/mutate.py
+        env:
+          ZEPHYR_BASE: ${{ github.workspace }}/zephyr
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: twister-reports
+          path: |
+            twister-out-*/twister.xml
+            twister-out-*/twister.json

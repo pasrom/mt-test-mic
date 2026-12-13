@@ -1,0 +1,16 @@
+sample:
+  name: MT Test Mic
+  description: ESP32 Bluetooth hands-free unit that sends a test tone
+common:
+  build_only: true
+  platform_allow:
+    - esp32_devkitc/esp32/procpu
+  integration_platforms:
+    - esp32_devkitc/esp32/procpu
+  tags:
+    - mt_test_mic
+tests:
+  mt_test_mic.app.msbc: {}
+  mt_test_mic.app.cvsd:
+    extra_configs:
+      - CONFIG_APP_HFP_HF_MSBC_OVER_HCI=n
