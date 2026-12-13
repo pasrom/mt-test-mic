@@ -140,6 +140,21 @@ enum rc_page_result {
 
 enum rc_page_result rc_page_result(bool connected, bool central);
 
+/* An ACL came up while no bond is stored. */
+enum rc_unbonded_up {
+	/* No link of ours: this peer may be about to pair. */
+	RC_UNBONDED_PAIR,
+	/* Another peer holds the link slot: leave this one alone. */
+	RC_UNBONDED_IGNORE,
+	/* Our own page, started before "forget" and answered after it: take it
+	 * as the link, so that its end is seen, and close it.
+	 */
+	RC_UNBONDED_TRACK_AND_CLOSE,
+};
+
+/* link_present: a link (or a page) is tracked; same_conn: it is this ACL. */
+enum rc_unbonded_up rc_unbonded_up(bool link_present, bool same_conn);
+
 /* State check: a difference is repaired only when two checks in a row find
  * it, because an event that is about to be queued shows up as one. Takes
  * what this check found and what the last one found for the first time;

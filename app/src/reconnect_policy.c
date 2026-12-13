@@ -226,3 +226,11 @@ uint32_t rc_check_pending(uint32_t seen, uint32_t pending)
 	/* What is new waits for the next look; what was pending is acted on now. */
 	return seen & ~pending;
 }
+
+enum rc_unbonded_up rc_unbonded_up(bool link_present, bool same_conn)
+{
+	if (!link_present) {
+		return RC_UNBONDED_PAIR;
+	}
+	return same_conn ? RC_UNBONDED_TRACK_AND_CLOSE : RC_UNBONDED_IGNORE;
+}

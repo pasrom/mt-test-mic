@@ -265,6 +265,18 @@ ZTEST(reconnect_policy, test_page_result)
 	zassert_equal(rc_page_result(false, true), RC_PAGE_OURS);
 }
 
+ZTEST(reconnect_policy, test_unbonded_up)
+{
+	/* Nothing tracked: a peer that may pair. */
+	zassert_equal(rc_unbonded_up(false, false), RC_UNBONDED_PAIR);
+	/* Another ACL while one is tracked: not ours to take. */
+	zassert_equal(rc_unbonded_up(true, false), RC_UNBONDED_IGNORE);
+	/* Our page, answered after "forget": tracked and closed, never ignored,
+	 * or its end would not be seen and the link slot stays taken.
+	 */
+	zassert_equal(rc_unbonded_up(true, true), RC_UNBONDED_TRACK_AND_CLOSE);
+}
+
 ZTEST(reconnect_policy, test_check_acts_on_differences_seen_twice)
 {
 	const uint32_t a = BIT(0), b = BIT(1);

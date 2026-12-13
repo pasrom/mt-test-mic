@@ -428,10 +428,22 @@ static void reconnect_acl_up(struct bt_conn *conn, const bt_addr_t *addr)
 	bool outgoing;
 
 	if (!have_bond) {
-		if (link != NULL) {
+		switch (rc_unbonded_up(link != NULL, conn == link)) {
+		case RC_UNBONDED_IGNORE:
 			printk("ACL connected, ignored: another peer is pairing\n");
 			bt_conn_unref(conn);
 			return;
+		case RC_UNBONDED_TRACK_AND_CLOSE:
+			/* Our page answered after "forget": its end must be seen,
+			 * so it becomes the link, and then it is closed.
+			 */
+			printk("ACL connected: our page from before forget, closing it\n");
+			paging = false;
+			reconnect_link_set(conn, false);
+			(void)bt_conn_disconnect(link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+			return;
+		case RC_UNBONDED_PAIR:
+			break;
 		}
 
 		/* Nobody to reconnect to yet: this peer may be about to pair. */
@@ -646,8 +658,11 @@ static void reconnect_forget(void)
 {
 	int err;
 
-	if (link != NULL && !link_up) {
-		/* Our page: cancel it. Its failure is reported as usual. */
+	if (link != NULL) {
+		/* Our page: cancel it; its failure is reported as usual. A link
+		 * that is up, bonded or not, is closed; its end is reported as
+		 * usual too. bt_br_unpair() alone closes only bonded ones.
+		 */
 		(void)bt_conn_disconnect(link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 	}
 

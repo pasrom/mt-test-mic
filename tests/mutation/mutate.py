@@ -196,6 +196,9 @@ MUTATIONS = [
         "#define RC_REASON_MISSED BT_HCI_ERR_CONN_TIMEOUT",
         "#define RC_REASON_MISSED 0x13",
     ),
+    ("unit", "reconnect_policy.c", "\tif (!link_present) {\n\t\treturn RC_UNBONDED_PAIR;", "\tif (false) {\n\t\treturn RC_UNBONDED_PAIR;"),
+    ("unit", "reconnect_policy.c", "return same_conn ? RC_UNBONDED_TRACK_AND_CLOSE : RC_UNBONDED_IGNORE;", "return RC_UNBONDED_IGNORE;"),
+    ("unit", "reconnect_policy.c", "return same_conn ? RC_UNBONDED_TRACK_AND_CLOSE : RC_UNBONDED_IGNORE;", "return RC_UNBONDED_TRACK_AND_CLOSE;"),
     # tone.c
     (
         "unit",
