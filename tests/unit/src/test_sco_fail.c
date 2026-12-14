@@ -84,3 +84,45 @@ ZTEST(sco_fail, test_short_buffer)
 	zassert_equal(sco_fail_str(&f, small, sizeof(small)), 24);
 	zassert_str_equal(small, "voice");
 }
+
+ZTEST(sco_fail, test_fail_link)
+{
+	struct sco_fail f = {0};
+
+	sco_fail_seen(&f);
+	sco_fail_link(&f, true, 12U, 60U);
+	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	/* No failure: nothing to explain. */
+	zassert_str_equal(buf, "none");
+	sco_fail_set(&f, "voice_init", "msbc_link", -EINVAL);
+	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	zassert_str_equal(buf, "esco/7500/60");
+}
+
+ZTEST(sco_fail, test_fail_link_stays_with_its_failure)
+{
+	struct sco_fail f = {0};
+
+	sco_fail_seen(&f);
+	/* SCO comes with interval 0 and has 6 slots. */
+	sco_fail_link(&f, false, 0U, 48U);
+	sco_fail_set(&f, "voice_init", "msbc_link", -EINVAL);
+	/* A later link that works keeps the refused one's parameters. */
+	sco_fail_seen(&f);
+	sco_fail_link(&f, true, 12U, 60U);
+	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	zassert_str_equal(buf, "sco/3750/48");
+}
+
+ZTEST(sco_fail, test_fail_link_unread)
+{
+	struct sco_fail f = {0};
+
+	sco_fail_seen(&f);
+	sco_fail_link(&f, true, 12U, 60U);
+	/* The next link failed before its parameters were read. */
+	sco_fail_seen(&f);
+	sco_fail_set(&f, "info", NULL, -ENOTCONN);
+	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	zassert_str_equal(buf, "none");
+}
