@@ -46,7 +46,9 @@ def lines(s, deadline):
     """Lines read until deadline[0], which the caller may move."""
     buf = b""
     while time.monotonic() < deadline[0]:
-        buf += s.read(4096)
+        # What has arrived, or one byte: a read of more waits for the
+        # port's timeout unless all of it is there.
+        buf += s.read(max(1, s.in_waiting))
         while b"\n" in buf:
             line, buf = buf.split(b"\n", 1)
             yield line.decode("utf-8", "replace").rstrip("\r")

@@ -34,6 +34,7 @@ MUTATIONS = [
     MIC + ("            if tries == 1:", "            if False:"),
     MIC + ("for attempt in range(tries):", "for attempt in range(3):"),
     MIC + ('if action == "cmd" and args[:1] == ["--once"]:', "if False:"),
+    MIC + ("buf += s.read(max(1, s.in_waiting))", "buf += s.read(4096)"),
 ]
 
 

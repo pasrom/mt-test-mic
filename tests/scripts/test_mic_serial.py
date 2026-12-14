@@ -38,11 +38,27 @@ class Console:
         self.out += self.stale + "".join(f"{l}\n" for l in self.reply(line)).encode()
         self.stale = b""
 
+    @property
+    def in_waiting(self):
+        return len(self.out)
+
     def read(self, n):
         data, self.out = self.out[:n], self.out[n:]
         if not data:
             time.sleep(0.01)
         return data
+
+
+class SlowPort(Console):
+    """read(n) as pyserial does it: it returns before its timeout only once
+    it has n bytes."""
+
+    TIMEOUT = 0.2
+
+    def read(self, n):
+        if len(self.out) < n:
+            time.sleep(self.TIMEOUT)
+        return super().read(n)
 
 
 def tag_of(line):
@@ -225,6 +241,18 @@ class MatchTest(unittest.TestCase):
         rc, _, err = run(c, "status")
         self.assertEqual(rc, 1)
         self.assertIn("no answer to 'status'", err)
+
+
+class ReadTest(unittest.TestCase):
+    def test_answer_without_the_read_timeout(self):
+        """An answer that is there is taken at once, not after the port's
+        read timeout."""
+        c = SlowPort(new_firmware)
+        t0 = time.monotonic()
+        rc, out, _ = run(c, "mute", "status")
+        self.assertEqual(rc, 0)
+        self.assertIn("status: bond=yes link=up", out)
+        self.assertLess(time.monotonic() - t0, SlowPort.TIMEOUT)
 
 
 if __name__ == "__main__":
