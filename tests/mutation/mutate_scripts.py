@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Mutation check of the script tests: each mutation below changes one
 decision in a script, and the script tests must then fail. Runs on a copy
-of scripts/ and tests/scripts/; the tree itself is not changed.
+of scripts/, app/cmake/ and tests/scripts/; the tree itself is not changed.
 
 mutate_scripts.py [-k SUBSTRING]   exit 1 if a mutation is not killed
 """
@@ -15,8 +15,9 @@ import tempfile
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-# (script, test command, text, replacement)
-MIC = ("mic_serial.py", ["python3", "tests/scripts/test_mic_serial.py"])
+# (script under the copy, test command, text, replacement)
+MIC = ("scripts/mic_serial.py", ["python3", "tests/scripts/test_mic_serial.py"])
+FW = ("app/cmake/fw_id.cmake", ["sh", "tests/scripts/test_fw_id.sh"])
 MUTATIONS = [
     MIC + ('follow += f"req=#{tag} "', 'follow += ""'),
     MIC + ('find(got_line, f": req=#{tag} ")', 'find(got_line, ": ")'),
@@ -35,14 +36,21 @@ MUTATIONS = [
     MIC + ("for attempt in range(tries):", "for attempt in range(3):"),
     MIC + ('if action == "cmd" and args[:1] == ["--once"]:', "if False:"),
     MIC + ("buf += s.read(max(1, s.in_waiting))", "buf += s.read(4096)"),
+    FW + ("if(DEFINED tracked AND DEFINED sha", "if(DEFINED sha"),
+    FW + ("tracked AND DEFINED sha AND DEFINED", "tracked AND DEFINED"),
+    FW + ('string(SUBSTRING "${sha}" 0 12 id)', 'set(id "${sha}")'),
+    FW + ("--untracked-files=no", "--untracked-files=all"),
+    FW + ("      string(APPEND id -dirty)\n", ""),
+    FW + ('file(CONFIGURE OUTPUT "${OUT}" CONTENT "#define FW_ID \\"${id}\\"\\n" @ONLY)',
+          'file(WRITE "${OUT}" "#define FW_ID \\"${id}\\"\\n")'),
 ]
 
 
 def run(script, test, old, new):
     with tempfile.TemporaryDirectory() as tmp:
-        for d in ("scripts", os.path.join("tests", "scripts")):
+        for d in ("scripts", os.path.join("app", "cmake"), os.path.join("tests", "scripts")):
             shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d))
-        path = os.path.join(tmp, "scripts", script)
+        path = os.path.join(tmp, script)
         text = open(path).read()
         if text.count(old) != 1:
             return "not applicable"
