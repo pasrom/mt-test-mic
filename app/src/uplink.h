@@ -24,6 +24,8 @@ int uplink_play_clip(void);
 void uplink_sco_started(void);
 /* Back to the tone. */
 void uplink_stop(void);
+/* "gap <ms> at <frame>": see uplink_play_gap_at(). */
+int uplink_gap_at(uint32_t at, uint32_t ms);
 /* For the voice TX thread, once per SCO interval; hold: muted or in a gap.
  * *gen is for uplink_sent().
  */

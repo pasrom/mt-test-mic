@@ -10,10 +10,10 @@
 
 #include "cmd.h"
 
-/* The most arguments a command takes ("tone HZ AMP"). */
-#define MOST_ARGS 2
+/* The most arguments a command takes ("gap MS at FRAME"). */
+#define MOST_ARGS 3
 /* The command, its arguments and a tag. */
-#define MAX_ARGS  4
+#define MAX_ARGS  5
 BUILD_ASSERT(MAX_ARGS == MOST_ARGS + 2);
 #define MAX_TOKEN 16
 
@@ -115,8 +115,8 @@ int cmd_parse(const char *line, struct cmd *out)
 		enum cmd_type type;
 		int max_args;
 	} cmds[] = {
-		{"mute", CMD_MUTE, 0},     {"unmute", CMD_UNMUTE, 0}, {"tone", CMD_TONE, MOST_ARGS},
-		{"gap", CMD_GAP, 1},       {"forget", CMD_FORGET, 0}, {"status", CMD_STATUS, 0},
+		{"mute", CMD_MUTE, 0},        {"unmute", CMD_UNMUTE, 0}, {"tone", CMD_TONE, 2},
+		{"gap", CMD_GAP, MOST_ARGS}, {"forget", CMD_FORGET, 0}, {"status", CMD_STATUS, 0},
 		{"play", CMD_PLAY, 1},
 	};
 	/* Tokens that are not there stay empty: an empty line has an empty
@@ -165,7 +165,16 @@ int cmd_parse(const char *line, struct cmd *out)
 			}
 			return err;
 		case CMD_GAP:
-			return parse_uint(tok[1], CMD_GAP_MS_MIN, CMD_GAP_MS_MAX, &out->ms);
+			err = parse_uint(tok[1], CMD_GAP_MS_MIN, CMD_GAP_MS_MAX, &out->ms);
+			if (err == 0 && argc > 2) {
+				/* "gap MS at" is refused as a missing number. */
+				if (strcmp(tok[2], "at") != 0) {
+					return -EINVAL;
+				}
+				out->type = CMD_GAP_AT;
+				err = parse_uint(tok[3], 0U, UINT32_MAX, &out->at);
+			}
+			return err;
 		case CMD_PLAY:
 			if (strcmp(tok[1], "clip") == 0) {
 				out->play = CMD_PLAY_CLIP;

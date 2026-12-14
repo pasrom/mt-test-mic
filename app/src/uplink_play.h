@@ -12,7 +12,10 @@
 #define MT_TEST_MIC_UPLINK_PLAY_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+
+#include <zephyr/sys/util.h>
 
 #include "frame_ring.h"
 
@@ -35,6 +38,20 @@ enum uplink_play_state {
 	UPLINK_PLAY_ERROR,
 };
 
+/* A gap scheduled at a frame of the clip ("gap <ms> at <frame>"). */
+enum uplink_gap {
+	UPLINK_GAP_NONE,
+	/* Waits for the frame. */
+	UPLINK_GAP_ARMED,
+	/* Silence in place of the clip, which then goes on at that frame. */
+	UPLINK_GAP_HELD,
+	/* Over; gap_at stays readable until the next play. */
+	UPLINK_GAP_DONE,
+};
+
+/* SCO intervals of 7.5 ms for a gap of ms, rounded up. */
+#define UPLINK_GAP_FRAMES(ms) DIV_ROUND_UP((ms) * 2U, 15U)
+
 struct uplink_play {
 	struct frame_ring *ring;
 	enum uplink_play_state state;
@@ -47,6 +64,12 @@ struct uplink_play {
 	uint32_t read_pos;
 	uint32_t sent;
 	uint32_t underruns;
+	/* Frames of the clip handed out: the position of the next one. */
+	uint32_t played;
+	enum uplink_gap gap;
+	/* The frame the scheduled gap starts at, and its intervals left. */
+	uint32_t gap_at;
+	uint32_t gap_left;
 };
 
 /* A refill: read n frames from frame pos on, then hand them over with the
@@ -80,6 +103,17 @@ bool uplink_play_refill_failed(struct uplink_play *p, struct uplink_refill r);
  */
 enum uplink_src uplink_play_next(struct uplink_play *p, uint8_t frame[FRAME_RING_FRAME_LEN],
 				 bool hold, bool *refill);
+/* Schedule a gap of ms in place of the clip from frame at on: the clip
+ * waits there and goes on with that frame after the gap. Returns 0, -EPERM
+ * when no clip is playing, -EBUSY when a gap is armed or held, -EALREADY
+ * when frame at was handed out already, -ERANGE when the clip ends before it,
+ * -EINVAL for a gap of 0 ms.
+ */
+int uplink_play_gap_at(struct uplink_play *p, uint32_t at, uint32_t ms);
+/* "none", "armed@<frame>", "held@<frame>" or "done@<frame>". Returns what
+ * snprintf() returns.
+ */
+int uplink_play_gap_str(const struct uplink_play *p, char *buf, size_t size);
 /* A frame handed out was sent; gen is the generation it was handed out in. */
 void uplink_play_sent(struct uplink_play *p, uint32_t gen);
 const char *uplink_play_state_name(enum uplink_play_state state);

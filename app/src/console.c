@@ -58,6 +58,59 @@ static int play(const struct cmd *cmd, const char **why)
 #endif
 }
 
+/* "gap <ms> at <frame>". Returns 0, or an error with *why set. */
+static int gap_at(const struct cmd *cmd, const char **why)
+{
+#if defined(CONFIG_APP_CLIP)
+	int err = uplink_gap_at(cmd->at, cmd->ms);
+
+	switch (err) {
+	case 0:
+		break;
+	case -EPERM:
+		*why = "no clip is playing";
+		break;
+	case -EBUSY:
+		*why = "a scheduled gap is armed or held";
+		break;
+	case -EALREADY:
+		*why = "the clip is past that frame";
+		break;
+	case -ERANGE:
+		*why = "the clip ends before that frame";
+		break;
+	default:
+		*why = "refused";
+		break;
+	}
+	return err;
+#else
+	ARG_UNUSED(cmd);
+	*why = "needs a build with the clip";
+	return -ENOTSUP;
+#endif
+}
+
+/* Commands that can be refused with a reason run before they are answered.
+ * Returns false for the other commands; otherwise sets *err, *name for the
+ * reason line and, on an error, *why.
+ */
+static bool run_refusable(const struct cmd *cmd, int *err, const char **name, const char **why)
+{
+	switch (cmd->type) {
+	case CMD_PLAY:
+		*name = "play";
+		*err = play(cmd, why);
+		return true;
+	case CMD_GAP_AT:
+		*name = "gap";
+		*err = gap_at(cmd, why);
+		return true;
+	default:
+		return false;
+	}
+}
+
 static void console_thread(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -69,6 +122,8 @@ static void console_thread(void *p1, void *p2, void *p3)
 	while (true) {
 		char *line = console_getline();
 		struct cmd cmd;
+		const char *name = NULL;
+		const char *why = NULL;
 		int err;
 
 		err = cmd_parse(line, &cmd);
@@ -77,11 +132,7 @@ static void console_thread(void *p1, void *p2, void *p3)
 			continue;
 		}
 
-		if (cmd.type == CMD_PLAY) {
-			/* Runs first, so that a refusal is answered as an error. */
-			const char *why = NULL;
-
-			err = play(&cmd, &why);
+		if (run_refusable(&cmd, &err, &name, &why)) {
 			if (err != 0) {
 				char req[16] = "";
 
@@ -91,7 +142,7 @@ static void console_thread(void *p1, void *p2, void *p3)
 				if (cmd.tagged) {
 					(void)snprintk(req, sizeof(req), "req=#%08x ", cmd.tag);
 				}
-				printk("cmd: error %d %s\nplay: %s%s\n", err, line, req, why);
+				printk("cmd: error %d %s\n%s: %s%s\n", err, line, name, req, why);
 			} else {
 				printk("cmd: ok %s\n", line);
 			}
@@ -123,6 +174,7 @@ static void console_thread(void *p1, void *p2, void *p3)
 			app_status(cmd.tagged, cmd.tag);
 			break;
 		case CMD_PLAY:
+		case CMD_GAP_AT:
 			/* Answered above. */
 			break;
 		}

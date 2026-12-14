@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <string.h>
 
 #include <zephyr/ztest.h>
@@ -319,4 +320,198 @@ ZTEST(uplink_play, test_sent_of_an_earlier_play)
 	zassert_equal(play.sent, 0U);
 	uplink_play_sent(&play, play.generation);
 	zassert_equal(play.sent, 1U);
+}
+
+/* Hand out one interval and return its source. */
+static enum uplink_src next(void)
+{
+	uint8_t f[FRAME_RING_FRAME_LEN];
+	bool want;
+
+	return uplink_play_next(&play, f, false, &want);
+}
+
+ZTEST(uplink_play, test_gap_frames_round_up)
+{
+	zassert_equal(UPLINK_GAP_FRAMES(1U), 1U);
+	zassert_equal(UPLINK_GAP_FRAMES(7U), 1U);
+	zassert_equal(UPLINK_GAP_FRAMES(8U), 2U);
+	zassert_equal(UPLINK_GAP_FRAMES(15U), 2U);
+	zassert_equal(UPLINK_GAP_FRAMES(16U), 3U);
+	zassert_equal(UPLINK_GAP_FRAMES(60000U), 8000U);
+}
+
+ZTEST(uplink_play, test_gap_at_replaces_from_that_frame)
+{
+	uint8_t f[FRAME_RING_FRAME_LEN];
+	bool want;
+
+	uplink_play_start(&play, 100U);
+	(void)refill(CAP);
+	zassert_ok(uplink_play_gap_at(&play, 2U, 15U));
+	zassert_equal(play.gap, UPLINK_GAP_ARMED);
+	zassert_equal(play.gap_at, 2U);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(play.played, 2U);
+	zassert_equal(play.gap, UPLINK_GAP_ARMED);
+	/* 15 ms: two intervals of silence in place of frame 2 on. */
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_HELD);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_DONE);
+	zassert_equal(play.played, 2U);
+	zassert_equal(play.underruns, 0U);
+	/* Then on with frame 2, and the frame stays readable. */
+	zassert_equal(uplink_play_next(&play, f, false, &want), UPLINK_SRC_FRAME);
+	zassert_equal(f[0], 0x12);
+	zassert_equal(play.played, 3U);
+	zassert_equal(play.gap_at, 2U);
+}
+
+ZTEST(uplink_play, test_gap_at_the_next_frame_starts_at_once)
+{
+	uplink_play_start(&play, 100U);
+	(void)refill(CAP);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_ok(uplink_play_gap_at(&play, 1U, 1U));
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_DONE);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+}
+
+ZTEST(uplink_play, test_gap_at_waits_for_the_console_hold)
+{
+	uint8_t f[FRAME_RING_FRAME_LEN];
+	bool want;
+
+	uplink_play_start(&play, 100U);
+	(void)refill(CAP);
+	zassert_ok(uplink_play_gap_at(&play, 0U, 8U));
+	/* Muted at that frame: the gap starts only when the clip goes on, and
+	 * does not count down while the console holds the uplink.
+	 */
+	zassert_equal(uplink_play_next(&play, f, true, &want), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_ARMED);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_HELD);
+	zassert_equal(uplink_play_next(&play, f, true, &want), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_HELD);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_DONE);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(play.played, 1U);
+}
+
+ZTEST(uplink_play, test_gap_at_waits_for_an_underrun)
+{
+	uplink_play_start(&play, 100U);
+	(void)refill(1U);
+	zassert_ok(uplink_play_gap_at(&play, 2U, 1U));
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	/* Frame 1 is late: an underrun, and the gap still waits for frame 2. */
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.underruns, 1U);
+	zassert_equal(play.gap, UPLINK_GAP_ARMED);
+	(void)refill(CAP);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(play.gap, UPLINK_GAP_ARMED);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_DONE);
+	zassert_equal(play.underruns, 1U);
+}
+
+ZTEST(uplink_play, test_gap_at_refused)
+{
+	/* No clip playing. */
+	zassert_equal(uplink_play_gap_at(&play, 0U, 10U), -EPERM);
+	/* No gap at all. */
+	zassert_equal(uplink_play_gap_at(&play, 0U, 0U), -EINVAL);
+	uplink_play_start(&play, 3U);
+	(void)refill(CAP);
+	/* Past the end of the clip. */
+	zassert_equal(uplink_play_gap_at(&play, 3U, 10U), -ERANGE);
+	zassert_ok(uplink_play_gap_at(&play, 2U, 10U));
+	/* Another gap armed. */
+	zassert_equal(uplink_play_gap_at(&play, 2U, 10U), -EBUSY);
+	zassert_equal(play.gap_at, 2U);
+	uplink_play_start(&play, 3U);
+	(void)refill(CAP);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	/* A frame already handed out. */
+	zassert_equal(uplink_play_gap_at(&play, 0U, 10U), -EALREADY);
+	zassert_ok(uplink_play_gap_at(&play, 1U, 8U));
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	/* Another gap held. */
+	zassert_equal(play.gap, UPLINK_GAP_HELD);
+	zassert_equal(uplink_play_gap_at(&play, 2U, 10U), -EBUSY);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	/* Done: a new one may be armed. */
+	zassert_ok(uplink_play_gap_at(&play, 2U, 1U));
+	zassert_equal(play.gap_at, 2U);
+	/* An ended clip plays no more. */
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.state, UPLINK_PLAY_END);
+	zassert_equal(uplink_play_gap_at(&play, 2U, 1U), -EPERM);
+}
+
+ZTEST(uplink_play, test_gap_at_and_play_stop)
+{
+	uplink_play_start(&play, 100U);
+	(void)refill(CAP);
+	zassert_ok(uplink_play_gap_at(&play, 1U, 1U));
+	zassert_equal(next(), UPLINK_SRC_FRAME);
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_DONE);
+	/* Done stays readable after a stop, until the next play. */
+	uplink_play_stop(&play);
+	zassert_equal(play.gap, UPLINK_GAP_DONE);
+	zassert_equal(play.gap_at, 1U);
+	uplink_play_start(&play, 100U);
+	zassert_equal(play.gap, UPLINK_GAP_NONE);
+	zassert_equal(play.played, 0U);
+	/* An armed or held gap ends with the play. */
+	zassert_ok(uplink_play_gap_at(&play, 5U, 1U));
+	uplink_play_stop(&play);
+	zassert_equal(play.gap, UPLINK_GAP_NONE);
+	uplink_play_start(&play, 100U);
+	(void)refill(CAP);
+	zassert_ok(uplink_play_gap_at(&play, 0U, 100U));
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	zassert_equal(play.gap, UPLINK_GAP_HELD);
+	uplink_play_stop(&play);
+	zassert_equal(play.gap, UPLINK_GAP_NONE);
+	/* And so does it with a restart. */
+	uplink_play_start(&play, 100U);
+	zassert_ok(uplink_play_gap_at(&play, 5U, 1U));
+	uplink_play_start(&play, 100U);
+	zassert_equal(play.gap, UPLINK_GAP_NONE);
+}
+
+ZTEST(uplink_play, test_gap_status)
+{
+	char buf[32];
+
+	(void)uplink_play_gap_str(&play, buf, sizeof(buf));
+	zassert_str_equal(buf, "none");
+	uplink_play_start(&play, 100U);
+	(void)refill(CAP);
+	zassert_ok(uplink_play_gap_at(&play, 0U, 8U));
+	(void)uplink_play_gap_str(&play, buf, sizeof(buf));
+	zassert_str_equal(buf, "armed@0");
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	(void)uplink_play_gap_str(&play, buf, sizeof(buf));
+	zassert_str_equal(buf, "held@0");
+	zassert_equal(next(), UPLINK_SRC_SILENCE);
+	(void)uplink_play_gap_str(&play, buf, sizeof(buf));
+	zassert_str_equal(buf, "done@0");
+	play.gap = UPLINK_GAP_ARMED;
+	play.gap_at = 4294967295U;
+	zassert_equal(uplink_play_gap_str(&play, buf, sizeof(buf)), 16);
+	zassert_str_equal(buf, "armed@4294967295");	play.gap = (enum uplink_gap)4;
+	(void)uplink_play_gap_str(&play, buf, sizeof(buf));
+	zassert_str_equal(buf, "?@4294967295");
 }

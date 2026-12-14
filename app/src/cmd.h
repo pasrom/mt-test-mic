@@ -17,6 +17,8 @@ enum cmd_type {
 	CMD_TONE,
 	/* gap <ms> */
 	CMD_GAP,
+	/* gap <ms> at <frame>: the gap starts at that frame of the clip. */
+	CMD_GAP_AT,
 	CMD_FORGET,
 	CMD_STATUS,
 	/* play clip | play stop */
@@ -45,6 +47,7 @@ struct cmd {
 	uint32_t hz;
 	int32_t amp;
 	uint32_t ms;
+	uint32_t at;
 	enum cmd_play play;
 	/* "#<CMD_TAG_DIGITS hex digits>" as the last token: a request tag that the
 	 * answers repeat, so that the host can tell them from older lines.

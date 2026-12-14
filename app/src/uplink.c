@@ -165,6 +165,16 @@ void uplink_stop(void)
 	}
 }
 
+int uplink_gap_at(uint32_t at, uint32_t ms)
+{
+	int err;
+
+	K_SPINLOCK(&lock) {
+		err = uplink_play_gap_at(&play, at, ms);
+	}
+	return err;
+}
+
 enum uplink_src uplink_next(uint8_t frame[FRAME_RING_FRAME_LEN], bool hold, uint32_t *gen)
 {
 	enum uplink_src src;
@@ -198,11 +208,15 @@ void uplink_status(char *buf, size_t size)
 
 	if (clip_err == 0) {
 		char sha[2 * CLIP_SHA256_LEN + 1];
+		char gap[24];
 
 		(void)bin2hex(clip.sha256, sizeof(clip.sha256), sha, sizeof(sha));
-		(void)snprintf(buf, size, " clip=%s clip_frames=%u play=%s sent=%u underruns=%u",
+		(void)uplink_play_gap_str(&p, gap, sizeof(gap));
+		(void)snprintf(buf, size,
+			       " clip=%s clip_frames=%u play=%s sent=%u underruns=%u played=%u"
+			       " sched_gap=%s",
 			       sha, clip.frames, uplink_play_state_name(p.state), p.sent,
-			       p.underruns);
+			       p.underruns, p.played, gap);
 	} else {
 		(void)snprintf(buf, size, " clip=none clip_err=%d play=%s", clip_err,
 			       uplink_play_state_name(p.state));

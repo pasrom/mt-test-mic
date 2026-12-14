@@ -76,6 +76,28 @@ ZTEST(cmd, test_gap)
 	parse_err("gap 60001", -ERANGE);
 }
 
+ZTEST(cmd, test_gap_at)
+{
+	struct cmd c = parse_ok("gap 500 at 1200");
+
+	zassert_equal(c.type, CMD_GAP_AT);
+	zassert_equal(c.ms, 500);
+	zassert_equal(c.at, 1200);
+	zassert_equal(parse_ok("gap 1 at 0").at, 0U);
+	zassert_equal(parse_ok("gap 1 at 4294967295").at, UINT32_MAX);
+	c = parse_ok("gap 500 at 1200 #0000002a");
+	zassert_equal(c.type, CMD_GAP_AT);
+	zassert_equal(c.at, 1200);
+	zassert_true(c.tagged);
+	parse_err("gap 500 at", -EINVAL);
+	parse_err("gap 500 to 1200", -EINVAL);
+	parse_err("gap 500 at x", -EINVAL);
+	parse_err("gap 500 at 1200 1", -EINVAL);
+	parse_err("gap 0 at 1200", -ERANGE);
+	parse_err("gap 500 at 4294967296", -ERANGE);
+	parse_err("tone 1000 at 5", -EINVAL);
+}
+
 ZTEST(cmd, test_invalid)
 {
 	parse_err("", -EINVAL);
@@ -94,7 +116,7 @@ ZTEST(cmd, test_invalid)
 	parse_err("tone 1000 x", -EINVAL);
 	parse_err("gap", -EINVAL);
 	parse_err("gap 1 2", -EINVAL);
-	parse_err("a b c d e", -EINVAL);
+	parse_err("a b c d e f", -EINVAL);
 	parse_err("tone 0000000000000001000", -EINVAL);
 }
 
@@ -120,6 +142,10 @@ ZTEST(cmd, test_missing_argument_after_full_line)
 	zassert_equal(cmd_parse("tone", &c), -EINVAL);
 	zassert_ok(cmd_parse("gap 500", &c));
 	zassert_equal(cmd_parse("gap", &c), -EINVAL);
+	zassert_ok(cmd_parse("gap 500 at 7", &c));
+	zassert_ok(cmd_parse("gap 500", &c));
+	zassert_equal(c.type, CMD_GAP);
+	zassert_equal(cmd_parse("gap 500 at", &c), -EINVAL);
 	zassert_ok(cmd_parse("mute", &c));
 	zassert_equal(cmd_parse("", &c), -EINVAL);
 }
