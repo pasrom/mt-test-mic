@@ -12,9 +12,11 @@ target_sources(app PRIVATE
   src/test_cmd.c
   src/test_msbc.c
   src/test_sco_codec.c
+  src/test_sco_fail.c
   ${APP_SRC}/reconnect_policy.c
   ${APP_SRC}/tone.c
   ${APP_SRC}/cmd.c
   ${APP_SRC}/msbc.c
   ${APP_SRC}/sco_codec.c
+  ${APP_SRC}/sco_fail.c
 )

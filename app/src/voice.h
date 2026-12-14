@@ -7,7 +7,7 @@
  */
 
 /* Modified from the Zephyr hands-free sample (samples/bluetooth/classic/handsfree):
- * voice_tx_stats() added.
+ * voice_tx_stats() and voice_init_failed_step() added.
  */
 
 #ifndef ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_VOICE_H_
@@ -36,5 +36,10 @@ struct voice_tx_stats {
 };
 
 void voice_tx_stats(struct voice_tx_stats *out);
+
+/* The part of voice_init() that failed last ("codec", "info", "interval",
+ * "msbc_link", "mtu", "release", "register" or "connect"), or NULL.
+ */
+const char *voice_init_failed_step(void);
 
 #endif /* _ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_VOICE_H_ */

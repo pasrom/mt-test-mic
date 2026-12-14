@@ -38,6 +38,7 @@ static const char *sco_codec = "down";
 
 #include "reconnect_policy.h"
 #include "sco_codec.h"
+#include "sco_fail.h"
 
 /* Reconnect to the bonded AG: page it, find its RFCOMM channel, open the SLC.
  *
@@ -715,25 +716,44 @@ static void reconnect_forget(const struct reconnect_evt *evt)
 	printk("forget: %sbond deleted (err %d), waiting for a pairing\n", req, err);
 }
 
+/* Audio links seen since boot and the last step that failed on one. Set by
+ * the HFP callbacks, read by "status" as one copy under the scheduler lock.
+ */
+static struct sco_fail sco_fail;
+
 static void reconnect_status(const struct reconnect_evt *evt)
 {
 	struct voice_tx_stats tx;
 	struct tone_cfg tone;
+	struct sco_fail fails;
+	char fail[48];
 	char addr[BT_ADDR_STR_LEN];
 	char req[16];
 
 	req_str(evt, req);
 	codec_tone_get(&tone);
 	voice_tx_stats(&tx);
+	/* One copy, so that the count and the failure agree: the Bluetooth
+	 * callbacks that write sco_fail run in threads that could preempt
+	 * this one in the middle of the copy. The scheduler lock keeps them
+	 * out only on a single CPU (CONFIG_SMP unset, as on this board);
+	 * under SMP this would need a spinlock shared with the writers.
+	 */
+	k_sched_lock();
+	fails = sco_fail;
+	k_sched_unlock();
+	(void)sco_fail_str(&fails, fail, sizeof(fail));
 	bt_addr_to_str(&peer, addr, sizeof(addr));
 	printk("status: %sbond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
-	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u tx=%u fill=%u nobuf=%u tx_err=%u\n",
+	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u tx=%u fill=%u nobuf=%u tx_err=%u "
+	       "sco_seen=%u voice_fail=%s\n",
 	       req, have_bond ? "yes" : "no", have_bond ? addr : "-",
 	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
 	       page_mode_name[pol.page_mode], pol.auth_failures,
 	       sco_codec,
 	       codec_tone_rate(), tone.freq_hz, tone.amplitude, tone.muted ? 1U : 0U,
-	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U, tx.sent, tx.fill, tx.nobuf, tx.err);
+	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U, tx.sent, tx.fill, tx.nobuf, tx.err,
+	       fails.seen, fail);
 }
 
 /* What the state check can find. */
@@ -1105,9 +1125,11 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 
 	printk("HF SCO connected\n");
 	active_sco_conn = bt_conn_ref(sco_conn);
+	sco_fail_seen(&sco_fail);
 
 	err = bt_conn_get_info(sco_conn, &info);
 	if (err != 0) {
+		sco_fail_set(&sco_fail, "info", NULL, err);
 		sco_codec = "other";
 		printk("Failed to get sco conn %p info\n", sco_conn);
 		return;
@@ -1118,12 +1140,14 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 	err = voice_init(sco_conn, info.sco.air_mode, selected_codec_id);
 	sco_codec = sco_codec_after_init(sco_codec_of(info.sco.air_mode, selected_codec_id), err);
 	if (err != 0) {
+		sco_fail_set(&sco_fail, "voice_init", voice_init_failed_step(), err);
 		printk("Failed to initialize VOICE for air mode %u\n", info.sco.air_mode);
 		return;
 	}
 
 	err = codec_init(info.sco.air_mode);
 	if (err != 0) {
+		sco_fail_set(&sco_fail, "codec_init", NULL, err);
 		sco_codec = sco_codec_after_init(sco_codec, err);
 		printk("Failed to initialize CODEC for air mode %u\n", info.sco.air_mode);
 		return;
@@ -1131,6 +1155,7 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 
 	err = voice_rx_start(voice_rx_cb);
 	if (err != 0) {
+		sco_fail_set(&sco_fail, "voice_start", NULL, err);
 		sco_codec = sco_codec_after_init(sco_codec, err);
 		printk("Failed to start VOICE\n");
 		return;
@@ -1138,6 +1163,7 @@ static void hf_sco_connected(struct bt_hfp_hf *hf, struct bt_conn *sco_conn)
 
 	err = codec_rx_start(codec_rx_cb);
 	if (err != 0) {
+		sco_fail_set(&sco_fail, "codec_start", NULL, err);
 		sco_codec = sco_codec_after_init(sco_codec, err);
 		printk("Failed to start CODEC\n");
 		return;

@@ -13,5 +13,6 @@ target_sources(app PRIVATE
   src/console.c
   src/cmd.c
   src/sco_codec.c
+  src/sco_fail.c
 )
 target_sources_ifdef(CONFIG_APP_HFP_HF_MSBC_OVER_HCI app PRIVATE src/msbc.c)

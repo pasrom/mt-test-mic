@@ -339,6 +339,13 @@ MUTATIONS = [
     ("unit", "sco_codec.c", 'if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {', 'if (err != 0) {'),
     ("unit", "sco_codec.c", 'if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {', 'if (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0) {'),
     ("unit", "sco_codec.c", 'if (err != 0 && (strcmp(codec, "msbc") == 0 || strcmp(codec, "cvsd") == 0)) {', 'if (err != 0 && strcmp(codec, "msbc") == 0) {'),
+    # sco_fail.c
+    ("unit", "sco_fail.c", "\tf->seen++;\n", ""),
+    ("unit", "sco_fail.c", '(f->seen == 0U) ? "never" : "none"', '(f->seen != 0U) ? "never" : "none"'),
+    ("unit", "sco_fail.c", "if (f->step == NULL) {", "if (f->step != NULL) {"),
+    ("unit", "sco_fail.c", "if (f->detail == NULL) {", "if (true) {"),
+    ("unit", "sco_fail.c", "\tf->detail = detail;\n", ""),
+    ("unit", "sco_fail.c", "\tf->at = f->seen;\n", ""),
 ]
 
 

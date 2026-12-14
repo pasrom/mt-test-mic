@@ -91,7 +91,7 @@ request.
 | `tone <hz> [amp]` | Tone frequency, 20 to 7000 Hz, and optionally its peak amplitude, 0 to 32767 (default 1000 Hz, 8000). A tone at or above half the link's sample rate (4000 Hz on CVSD) is sent as silence. |
 | `gap <ms>` | Silence for 1 to 60000 ms from now. |
 | `forget` | Delete the stored pairing, stop paging, wait to be paired again. |
-| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings, and what the audio link sent: `tx` packets the host reported sent, `fill` intervals filled with silence for lack of audio, `nobuf` intervals without a free TX buffer, `tx_err` packets that failed to encode or to queue. |
+| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings, and what the audio link sent: `tx` packets the host reported sent, `fill` intervals filled with silence for lack of audio, `nobuf` intervals without a free TX buffer, `tx_err` packets that failed to encode or to queue; `sco_seen` audio links that reached the board since boot, `voice_fail` the last step that failed on one, with its error and the number of the link it failed on (`voice_init/connect:-16@3`; `none`, or `never` if no audio link came at all). |
 
 Opening the port does not reset the board when DTR and RTS are released in the right
 order, which `mic_serial.py` does; some terminal programs reset it.

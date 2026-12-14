@@ -360,6 +360,20 @@ static void voice_tx_cb(struct bt_sco_stream *stream)
 	atomic_inc(&tx_sent);
 }
 
+/* The part of voice_init() that failed last. */
+static const char *init_step;
+
+static int init_failed(const char *step, int err)
+{
+	init_step = step;
+	return err;
+}
+
+const char *voice_init_failed_step(void)
+{
+	return init_step;
+}
+
 int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 {
 	struct bt_conn_info info;
@@ -384,13 +398,13 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 		   codec_id == BT_HFP_HF_CODEC_MSBC) {
 		frequency = 16; /* KHz*/
 	} else {
-		return -EINVAL;
+		return init_failed("codec", -EINVAL);
 	}
 
 	err = bt_conn_get_info(sco_conn, &info);
 	if (err != 0) {
 		printk("Failed to get sco conn %p info\n", sco_conn);
-		return err;
+		return init_failed("info", err);
 	}
 
 	sco_mtu = info.sco.mtu;
@@ -405,7 +419,7 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 	interval = (CONFIG_AUDIO_TRANSFER_INTERVAL * 1000U);
 	if (sco_trans_interval > interval) {
 		printk("SCO interval is too large %u us> %u us\n", sco_trans_interval, interval);
-		return -EINVAL;
+		return init_failed("interval", -EINVAL);
 	}
 
 	pcm_len = pcm_samples * MAX_SAMPLE_BIT_WIDTH / 8;
@@ -419,14 +433,14 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 		if (pcm_samples != MSBC_PCM_SAMPLES || sco_mtu < MSBC_SCO_PKT_LEN) {
 			printk("mSBC needs a 7.5 ms link and MTU >= %u (%u samples, MTU %u)\n",
 			       MSBC_SCO_PKT_LEN, pcm_samples, sco_mtu);
-			return -EINVAL;
+			return init_failed("msbc_link", -EINVAL);
 		}
 		msbc_enc_init();
 	} else
 #endif
 	if (pcm_len > sco_mtu) {
 		printk("PCM chunk exceeds SCO MTU (%u > %u)\n", pcm_len, sco_mtu);
-		return -EMSGSIZE;
+		return init_failed("mtu", -EMSGSIZE);
 	}
 
 	printk("voice: codec %u, %u samples per %u us, SCO MTU %u\n", codec_id, pcm_samples,
@@ -453,20 +467,20 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 		err = bt_sco_stream_disconnect(&voice_stream);
 		printk("SCO stream still held by the last link: released (err %d)\n", err);
 		if (err != 0) {
-			return err;
+			return init_failed("release", err);
 		}
 	}
 
 	err = bt_sco_stream_cb_register(&voice_stream, &ops);
 	if (err != 0) {
 		printk("Failed to register SCO stream callbacks: %d\n", err);
-		return err;
+		return init_failed("register", err);
 	}
 
 	err = bt_sco_stream_connect(sco_conn, &voice_stream);
 	if (err != 0) {
 		printk("Failed to connect SCO stream: %d\n", err);
-		return err;
+		return init_failed("connect", err);
 	}
 
 	if (voice_rx_thread_id == NULL) {
