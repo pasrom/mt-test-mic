@@ -6,6 +6,9 @@ clip_image.py IN.msbc OUT.bin [--max-size BYTES]
     wrap raw 57-byte mSBC frames, print the SHA-256 of the frames. Nothing is
     written when the image (header included) would be larger than BYTES, by
     default the size of clip_partition.
+clip_image.py --sha-of IMAGE [--max-size BYTES]
+    print the SHA-256 of the frames that IMAGE holds, as the board's status
+    shows it; fails when IMAGE is not a clip image or larger than BYTES.
 """
 
 import argparse
@@ -36,12 +39,32 @@ def image(data):
     return hdr + data, sha
 
 
+def image_sha(img, max_size):
+    """The SHA-256 of the frames, from the header of the image img."""
+    if len(img) < HDR_LEN or img[:4] != b"MTCL":
+        raise ValueError("not a clip image")
+    if len(img) > max_size:
+        raise ValueError(f"{len(img)} bytes, larger than {max_size}")
+    return img[16:48]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("src")
-    ap.add_argument("out")
+    ap.add_argument("src", nargs="?")
+    ap.add_argument("out", nargs="?")
+    ap.add_argument("--sha-of", metavar="IMAGE")
     ap.add_argument("--max-size", type=int, default=PARTITION_SIZE)
     a = ap.parse_args(argv)
+    if a.sha_of:
+        if a.src or a.out:
+            ap.error("--sha-of takes no IN and OUT")
+        try:
+            print(image_sha(open(a.sha_of, "rb").read(), a.max_size).hex())
+        except ValueError as e:
+            sys.exit(f"{a.sha_of}: {e}")
+        return
+    if not a.out:
+        ap.error("IN.msbc and OUT.bin are needed")
     data = open(a.src, "rb").read()
     try:
         img, sha = image(data)

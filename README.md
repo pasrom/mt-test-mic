@@ -42,9 +42,38 @@ west build -b esp32_devkitc/esp32/procpu -d build mt-test-mic/app
 
 For a CVSD-only (8 kHz) build add `-- -DCONFIG_APP_HFP_HF_MSBC_OVER_HCI=n`.
 
-Tagged releases (a tag `v*` on a commit of `main`) carry `zephyr.bin` and `zephyr.elf` for
-both variants with checksums, LICENSE and NOTICE, built by CI after the unit tests passed.
-To flash one without a toolchain: `esptool.py --chip esp32 write_flash 0x1000 mt-test-mic-<tag>.bin`.
+## Releases
+
+A tag `v<semver>` on a commit of `main` (`v0.1.0`) makes CI build a release after the
+unit tests passed (`.github/workflows/release.yml`, on a GitHub-hosted runner, with the
+SDK version pinned). The release holds:
+
+- `mt-test-mic-<tag>.bin` and `.elf`, the firmware, and `mt-test-mic-<tag>-cvsd.bin` and
+  `.elf`, the CVSD-only one;
+- `mt-test-mic-<tag>.json` (and `-cvsd.json`), the flash manifest: the image's offset
+  (`0x1000`; there is no separate bootloader or partition table), the flash settings
+  and the clip partition;
+- `SHA256SUMS` over all files, LICENSE and NOTICE.
+
+The job fails unless the firmware's status line would show `ver=<tag without v>` and a
+clean `fw=<commit>`. It ships no clip: write one with `clip.sh`, or with `--full --clip`
+below.
+
+To flash a release, from a Mac or a Linux host with curl and a Python with esptool 5 or
+later and pyserial, with no Zephyr workspace and no Bluetooth permission (it runs over SSH):
+
+```sh
+scripts/flash-release.sh v0.1.0 /dev/cu.usbserial-0001
+```
+
+It downloads the manifest and the image, checks them against `SHA256SUMS`, writes the
+image only, so that the clip and the bond stay, and fails unless `status` then shows the
+release's `ver` and `fw`. `--full` erases the whole flash first, for a new board or a new
+flash layout; `--clip CLIP` then writes a clip as well (an image from `clip_image.py`, or
+an audio file it encodes as `clip.sh` does, which needs ffmpeg), and `--clip-sha SHA`
+refuses a clip with another SHA-256 than the `clip=` it should show. The erase deletes
+the board's bond: remove the Mac's pairing afterwards too (`blueutil --unpair`, in a
+session with the Bluetooth permission). Nothing ever flashes a board on its own.
 
 ## Scripts
 
@@ -63,6 +92,7 @@ export PYTHON=python3                     # a Python with pyserial and numpy
 | `measure.sh [SECONDS] [OUT.wav]` | Record the board on the Mac and print rate, level and frequency. |
 | `hil.sh [--flash BUILD_DIR] [--erase] [--cvsd]` | Hardware-in-the-loop test, exit code 0 on pass (see below). |
 | `clip.sh AUDIO_FILE` | Store an audio file as the clip for `play clip` (see below). |
+| `flash-release.sh [--full [--clip CLIP [--clip-sha SHA]]] TAG PORT` | Flash a release from GitHub (see Releases). |
 | `mic_serial.py PORT cmd LINE...` | Send console commands and print the answers, without resetting the board. |
 
 Never remove the pairing on the Mac alone. A board that still holds its bond goes on paging
@@ -136,6 +166,10 @@ Expected with the default tone: `rate=16000`, `peak_hz=1000`, about -15.3 dBFS.
   `native_sim` needs a Linux host (CI runs it); it does not build on macOS.
 - Mutation check (`tests/mutation/mutate.py`): changes one line of the code under test at a
   time and expects the unit tests to fail.
+- Script tests (`tests/scripts`): the console client, the clip image and `clip.sh`, the
+  firmware's `ver` and `fw` from git, the release manifest and `flash-release.sh`, against
+  stand-ins for the board, esptool and ffmpeg. `tests/mutation/mutate_scripts.py` changes
+  one decision in a script at a time and expects them to fail.
 - Firmware builds, mSBC and CVSD-only: `west twister -T mt-test-mic/app -p esp32_devkitc/esp32/procpu`.
 - Hardware in the loop (`scripts/hil.sh`, macOS with the board attached): pairs on both
   sides, records 5 s (16 kHz, 1000 Hz, level window), hard-resets the board and expects

@@ -47,7 +47,9 @@ jobs:
           python3 mt-test-mic/tests/mutation/mutate_scripts.py &&
           python3 mt-test-mic/tests/scripts/test_clip_image.py &&
           sh mt-test-mic/tests/scripts/test_clip_sh.sh &&
-          sh mt-test-mic/tests/scripts/test_fw_id.sh
+          sh mt-test-mic/tests/scripts/test_fw_id.sh &&
+          python3 mt-test-mic/tests/scripts/test_release_manifest.py &&
+          sh mt-test-mic/tests/scripts/test_flash_release.sh
 
       - name: Unit tests (native_sim, and with AddressSanitizer)
         run: >

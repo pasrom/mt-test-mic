@@ -2,7 +2,11 @@
 #
 # Builds the firmware for a tag v* on a commit of main and attaches it to the GitHub
 # release, so that a test lane can flash a pinned version without a Zephyr toolchain:
-#   esptool.py --chip esp32 write_flash 0x1000 mt-test-mic-<tag>.bin
+#   scripts/flash-release.sh <tag> <port>
+# The release holds the app image (mSBC, and a CVSD-only one), their ELF files, the
+# flash manifest mt-test-mic-<tag>.json (offsets and flash settings) and SHA256SUMS
+# over all of them. The job fails unless the firmware's status shows ver=<tag
+# without v> and a clean fw=<commit>. Flashing is never part of it.
 #
 # The build job only reads the repository; the publish job, which may write, runs no
 # code from it.
@@ -46,8 +50,14 @@ jobs:
         with:
           app-path: mt-test-mic
           toolchains: xtensa-espressif_esp32_zephyr-elf
+          # The SDK_VERSION of the Zephyr in west.yml (checked below); the action
+          # caches the SDK under this version.
+          sdk-version: 1.0.1
           # Release binaries are built from scratch, not from a shared compiler cache.
           enable-ccache: false
+
+      - name: Check the SDK version against the Zephyr in west.yml
+        run: test "$(cat zephyr/SDK_VERSION)" = 1.0.1
 
       - name: Fetch the ESP32 binary blobs
         run: west blobs fetch hal_espressif
@@ -67,13 +77,19 @@ jobs:
               -T mt_test_mic.app.$v mt-test-mic/app
           done
 
+      # Fails unless each build is of this tag and of a clean commit.
       - name: Collect the artifacts
         run: |
           mkdir dist
           for v in msbc cvsd; do
             suffix=$([ "$v" = msbc ] && echo "" || echo "-cvsd")
-            cp "build-$v/zephyr/zephyr.bin" "dist/mt-test-mic-${GITHUB_REF_NAME}${suffix}.bin"
-            cp "build-$v/zephyr/zephyr.elf" "dist/mt-test-mic-${GITHUB_REF_NAME}${suffix}.elf"
+            name="mt-test-mic-${GITHUB_REF_NAME}${suffix}"
+            python3 mt-test-mic/scripts/release_manifest.py "$GITHUB_REF_NAME" "build-$v" \
+              "$name.bin" "dist/$name.json"
+            grep -qx "#define FW_ID \"$(git -C mt-test-mic rev-parse HEAD | cut -c1-12)\"" \
+              "build-$v/fw_id/fw_id.h"
+            cp "build-$v/zephyr/zephyr.bin" "dist/$name.bin"
+            cp "build-$v/zephyr/zephyr.elf" "dist/$name.elf"
           done
           cp mt-test-mic/LICENSE mt-test-mic/NOTICE dist/
           (cd dist && sha256sum -- * > SHA256SUMS)

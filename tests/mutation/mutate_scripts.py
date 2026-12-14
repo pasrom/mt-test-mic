@@ -18,6 +18,9 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # (script under the copy, test command, text, replacement)
 MIC = ("scripts/mic_serial.py", ["python3", "tests/scripts/test_mic_serial.py"])
 FW = ("app/cmake/fw_id.cmake", ["sh", "tests/scripts/test_fw_id.sh"])
+RM = ("scripts/release_manifest.py", ["python3", "tests/scripts/test_release_manifest.py"])
+FR = ("scripts/flash-release.sh", ["sh", "tests/scripts/test_flash_release.sh"])
+CI = ("scripts/clip_image.py", ["python3", "tests/scripts/test_clip_image.py"])
 MUTATIONS = [
     MIC + ('follow += f"req=#{tag} "', 'follow += ""'),
     MIC + ('find(got_line, f": req=#{tag} ")', 'find(got_line, ": ")'),
@@ -52,6 +55,30 @@ MUTATIONS = [
     # Writes the same text on every run.
     FW + ('file(CONFIGURE OUTPUT "${OUT}"\n  CONTENT "#define FW_ID \\"${id}\\"\\n#define FW_VER \\"${ver}\\"\\n" @ONLY)',
           'file(WRITE "${OUT}" "#define FW_ID \\"${id}\\"\\n#define FW_VER \\"${ver}\\"\\n")'),
+    RM + ('if ver != tag[1:] or not tag.startswith("v"):', "if ver != tag[1:]:"),
+    RM + ('if ver != tag[1:] or not tag.startswith("v"):', 'if not tag.startswith("v"):'),
+    RM + ('r"[0-9a-f]{12}"', 'r"[0-9a-f]+"'),
+    RM + ("args.setdefault(m.group(1), m.group(2))", "args[m.group(1)] = m.group(2)"),
+    RM + ("if app + app_size > clip:", "if app + app_size > clip + 1:"),
+    RM + ('for name in ("app-address", "flash-mode", "flash-freq", "flash-size"):',
+          'for name in ("app-address",):'),
+    RM + ("    if not m:\n        raise", "    if False:\n        raise"),
+    FR + ('[ -z "$clip" ] || [ -n "$full" ] || usage', "true"),
+    FR + ('[ -z "$want_clip" ] || [ -n "$clip" ] || usage', "true"),
+    FR + ("if sums.get(sys.argv[2]) != got:", "if False:"),
+    FR + ('[ "$m_tag" = "$tag" ] || fail', "true || fail"),
+    FR + ('[ -z "$full" ] || esptool erase-flash', "true || esptool erase-flash"),
+    FR + ('[ -z "$clip" ] || set -- "$@" "$m_clip_offset" "$clip"', "true"),
+    FR + ('*" ver=$ver fw=$fw "*) ;;', '*" ver=$ver "*) ;;'),
+    FR + ('*" ver=$ver fw=$fw "*) ;;', '*" fw=$fw"*) ;;'),
+    FR + ('*" clip=$clip_sha "*) ;;', "*) ;;"),
+    FR + ('[ -z "$want_clip" ] || [ "$clip_sha" = "$want_clip" ] ||', "true ||"),
+    FR + ('if [ "$(head -c 4 "$clip")" = MTCL ]; then', "if false; then"),
+    CI + ("if len(img) > max_size:", "if False:"),
+    CI + ('if len(img) < HDR_LEN or img[:4] != b"MTCL":', 'if img[:4] != b"MTCL":'),
+    CI + ('if len(img) < HDR_LEN or img[:4] != b"MTCL":', "if len(img) < HDR_LEN:"),
+    CI + ("return img[16:48]", "return img[8:40]"),
+    CI + ("if a.src or a.out:", "if False:"),
 ]
 
 

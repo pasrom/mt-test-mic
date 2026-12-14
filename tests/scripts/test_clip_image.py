@@ -94,6 +94,34 @@ class ClipImage(unittest.TestCase):
             clip_image.main([self.src, self.out])
         self.assertFalse(os.path.exists(self.out))
 
+    def sha_of(self, path, *args):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            clip_image.main(["--sha-of", path, *args])
+        return stdout.getvalue().strip()
+
+    def test_sha_of_an_image(self):
+        sha = self.run_tool(3)
+        self.assertEqual(self.sha_of(self.out), sha)
+        size = str(os.path.getsize(self.out))
+        self.assertEqual(self.sha_of(self.out, "--max-size", size), sha)
+        with self.assertRaises(SystemExit) as e:
+            self.sha_of(self.out, "--max-size", str(int(size) - 1))
+        self.assertIn("larger than", str(e.exception.code))
+
+    def test_sha_of_refuses_what_is_not_an_image(self):
+        for data in (FRAME * 3, b"MTCL" + bytes(clip_image.HDR_LEN - 5)):
+            with open(self.out, "wb") as f:
+                f.write(data)
+            with self.subTest(size=len(data)), self.assertRaises(SystemExit) as e:
+                self.sha_of(self.out)
+            self.assertIn("not a clip image", str(e.exception.code))
+
+    def test_sha_of_takes_no_in_and_out(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            clip_image.main(["--sha-of", self.out, self.src])
+        self.assertEqual(e.exception.code, 2)
+
 
 class PartitionAgrees(unittest.TestCase):
     """The overlay, clip_image.py and clip.sh name the same partition."""
