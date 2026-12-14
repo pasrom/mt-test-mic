@@ -40,9 +40,18 @@ MUTATIONS = [
     FW + ("tracked AND DEFINED sha AND DEFINED", "tracked AND DEFINED"),
     FW + ('string(SUBSTRING "${sha}" 0 12 id)', 'set(id "${sha}")'),
     FW + ("--untracked-files=no", "--untracked-files=all"),
+    FW + ("--sort=-v:refname", "--sort=-refname"),
+    FW + ("(0|[1-9][0-9]*)\\\\.(0|[1-9][0-9]*)\\\\.(0|[1-9][0-9]*)", "([0-9]+)\\\\.([0-9]+)\\\\.([0-9]+)"),
+    FW + ('(-[0-9A-Za-z.-]+)?$")', '(-[0-9A-Za-z.-]+)?")'),
+    FW + ('if(NOT DEFINED CMAKE_MATCH_4 OR "${CMAKE_MATCH_4}" STREQUAL "")', "if(TRUE)"),
+    FW + ("            break()\n", ""),
+    FW + ("          elseif(NOT DEFINED pre)", "          else()"),
+    FW + ('if("${ver}" STREQUAL "dev" AND DEFINED pre)', "if(DEFINED pre)"),
+    FW + ('      string(REPLACE "\\n" ";" tags "${tags}")\n', ""),
     FW + ("      string(APPEND id -dirty)\n", ""),
-    FW + ('file(CONFIGURE OUTPUT "${OUT}" CONTENT "#define FW_ID \\"${id}\\"\\n" @ONLY)',
-          'file(WRITE "${OUT}" "#define FW_ID \\"${id}\\"\\n")'),
+    # Writes the same text on every run.
+    FW + ('file(CONFIGURE OUTPUT "${OUT}"\n  CONTENT "#define FW_ID \\"${id}\\"\\n#define FW_VER \\"${ver}\\"\\n" @ONLY)',
+          'file(WRITE "${OUT}" "#define FW_ID \\"${id}\\"\\n#define FW_VER \\"${ver}\\"\\n")'),
 ]
 
 
