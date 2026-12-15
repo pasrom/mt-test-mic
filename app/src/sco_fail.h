@@ -36,7 +36,9 @@ struct sco_fail {
 	const char *detail;
 	int err;
 	uint32_t at;
-	/* The last link seen, and the one the failure was on. */
+	/* The last link seen, and the one the failure was on: set by
+	 * sco_fail_set() only, so a known fail_link means a failure too.
+	 */
 	struct sco_link link;
 	struct sco_link fail_link;
 };
@@ -54,11 +56,11 @@ void sco_fail_set(struct sco_fail *f, const char *step, const char *detail, int 
  * it failed on, to compare with seen. Returns what snprintf() returns.
  */
 int sco_fail_str(const struct sco_fail *f, char *buf, size_t size);
-/* The link the last failure was on, as "esco/7500/60" (type, interval in
- * us, MTU), or "none" without a failure or when its link's parameters were
- * not read. SCO has a fixed interval of 6 slots, 3750 us. Returns what
- * snprintf() returns.
+/* A link as "esco/7500/60" (type, interval in us, MTU), or "none" when its
+ * parameters were not read: f->link is the last link seen, f->fail_link the
+ * one the last failure was on ("none" without a failure). SCO has a fixed
+ * interval of 6 slots, 3750 us. Returns what snprintf() returns.
  */
-int sco_fail_link_str(const struct sco_fail *f, char *buf, size_t size);
+int sco_link_str(const struct sco_link *l, char *buf, size_t size);
 
 #endif /* MT_TEST_MIC_SCO_FAIL_H_ */

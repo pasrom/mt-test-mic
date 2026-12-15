@@ -749,6 +749,7 @@ static void reconnect_status(const struct reconnect_evt *evt)
 	struct sco_fail fails;
 	char fail[48];
 	char fail_link[24];
+	char last_link[24];
 	char addr[BT_ADDR_STR_LEN];
 	char req[16];
 	char extra[256];
@@ -766,19 +767,20 @@ static void reconnect_status(const struct reconnect_evt *evt)
 	fails = sco_fail;
 	k_sched_unlock();
 	(void)sco_fail_str(&fails, fail, sizeof(fail));
-	(void)sco_fail_link_str(&fails, fail_link, sizeof(fail_link));
+	(void)sco_link_str(&fails.link, last_link, sizeof(last_link));
+	(void)sco_link_str(&fails.fail_link, fail_link, sizeof(fail_link));
 	status_extra(extra, sizeof(extra));
 	bt_addr_to_str(&peer, addr, sizeof(addr));
 	printk("status: %sbond=%s peer=%s link=%s slc=%s page=%s auth_failures=%u "
 	       "sco=%s rate=%u tone=%u amp=%u mute=%u gap=%u tx=%u fill=%u nobuf=%u tx_err=%u "
-	       "sco_seen=%u voice_fail=%s fail_link=%s%s ver=%s fw=%s\n",
+	       "sco_seen=%u sco_link=%s voice_fail=%s fail_link=%s%s ver=%s fw=%s\n",
 	       req, have_bond ? "yes" : "no", have_bond ? addr : "-",
 	       link_up ? "up" : (link != NULL ? "paging" : "down"), slc_hf != NULL ? "up" : "down",
 	       page_mode_name[pol.page_mode], pol.auth_failures,
 	       sco_codec,
 	       codec_tone_rate(), tone.freq_hz, tone.amplitude, tone.muted ? 1U : 0U,
 	       k_uptime_get() < tone.gap_until_ms ? 1U : 0U, tx.sent, tx.fill, tx.nobuf, tx.err,
-	       fails.seen, fail, fail_link, extra, FW_VER, FW_ID);
+	       fails.seen, last_link, fail, fail_link, extra, FW_VER, FW_ID);
 }
 
 /* What the state check can find. */

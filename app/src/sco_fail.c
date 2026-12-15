@@ -43,11 +43,8 @@ int sco_fail_str(const struct sco_fail *f, char *buf, size_t size)
 	return snprintf(buf, size, "%s/%s:%d@%u", f->step, f->detail, f->err, f->at);
 }
 
-int sco_fail_link_str(const struct sco_fail *f, char *buf, size_t size)
+int sco_link_str(const struct sco_link *l, char *buf, size_t size)
 {
-	const struct sco_link *l = &f->fail_link;
-
-	/* Set by sco_fail_set() only, so known means a failure too. */
 	if (!l->known) {
 		return snprintf(buf, size, "none");
 	}

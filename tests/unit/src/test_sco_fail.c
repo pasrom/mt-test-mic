@@ -91,11 +91,11 @@ ZTEST(sco_fail, test_fail_link)
 
 	sco_fail_seen(&f);
 	sco_fail_link(&f, true, 12U, 60U);
-	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	(void)sco_link_str(&f.fail_link, buf, sizeof(buf));
 	/* No failure: nothing to explain. */
 	zassert_str_equal(buf, "none");
 	sco_fail_set(&f, "voice_init", "msbc_link", -EINVAL);
-	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	(void)sco_link_str(&f.fail_link, buf, sizeof(buf));
 	zassert_str_equal(buf, "esco/7500/60");
 }
 
@@ -110,7 +110,7 @@ ZTEST(sco_fail, test_fail_link_stays_with_its_failure)
 	/* A later link that works keeps the refused one's parameters. */
 	sco_fail_seen(&f);
 	sco_fail_link(&f, true, 12U, 60U);
-	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	(void)sco_link_str(&f.fail_link, buf, sizeof(buf));
 	zassert_str_equal(buf, "sco/3750/48");
 }
 
@@ -123,6 +123,23 @@ ZTEST(sco_fail, test_fail_link_unread)
 	/* The next link failed before its parameters were read. */
 	sco_fail_seen(&f);
 	sco_fail_set(&f, "info", NULL, -ENOTCONN);
-	(void)sco_fail_link_str(&f, buf, sizeof(buf));
+	(void)sco_link_str(&f.fail_link, buf, sizeof(buf));
+	zassert_str_equal(buf, "none");
+}
+
+ZTEST(sco_fail, test_last_link)
+{
+	struct sco_fail f = {0};
+
+	(void)sco_link_str(&f.link, buf, sizeof(buf));
+	zassert_str_equal(buf, "none");
+	sco_fail_seen(&f);
+	/* HFP T1: eSCO every 6 slots. Shown without a failure. */
+	sco_fail_link(&f, true, 6U, 255U);
+	(void)sco_link_str(&f.link, buf, sizeof(buf));
+	zassert_str_equal(buf, "esco/3750/255");
+	/* A new link drops the last one's parameters until its own are read. */
+	sco_fail_seen(&f);
+	(void)sco_link_str(&f.link, buf, sizeof(buf));
 	zassert_str_equal(buf, "none");
 }
