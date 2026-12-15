@@ -122,9 +122,9 @@ request.
 | `tone <hz> [amp]` | Tone frequency, 20 to 7000 Hz, and optionally its peak amplitude, 0 to 32767 (default 1000 Hz, 8000). A tone at or above half the link's sample rate (4000 Hz on CVSD) is sent as silence. |
 | `gap <ms>` | Silence for 1 to 60000 ms from now; a clip waits at its position and goes on after the gap. |
 | `forget` | Delete the stored pairing, stop paging, wait to be paired again. |
-| `gap <ms> at <frame>` | While the clip plays: silence of 1 to 60000 ms (in 7.5 ms SCO intervals, rounded up) in place of the clip from its frame `<frame>` on (counted from 0, as `played` counts); the clip then goes on with that frame. The board starts it in the TX thread, so it lands on that frame however late the command came, as long as it came before. Refused with `cmd: error` and a `gap:` line with the reason when no clip is playing, when another scheduled gap is armed or held, when the clip has handed out that frame already, or when the clip ends before it. A stop or a new play drops a gap that is armed or held. |
+| `gap <ms> at <frame>` | While the clip plays: silence of 1 to 60000 ms (in 7.5 ms mSBC frames, rounded up) in place of the clip from its frame `<frame>` on (counted from 0, as `played` counts); the clip then goes on with that frame. The board starts it in the TX thread, so it lands on that frame however late the command came, as long as it came before. Refused with `cmd: error` and a `gap:` line with the reason when no clip is playing, when another scheduled gap is armed or held, when the clip has handed out that frame already, or when the clip ends before it. A stop or a new play drops a gap that is armed or held. |
 | `play clip` / `play stop` | Send the clip stored in flash instead of the tone, and back to the tone. On a link that does not run mSBC, or without a valid clip, `play clip` is answered with `cmd: error` and a `play:` line with the reason. |
-| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings, and what the audio link sent: `tx` packets the host reported sent, `fill` intervals filled with silence for lack of audio, `nobuf` intervals without a free TX buffer, `tx_err` packets that failed to encode or to queue; `sco_seen` audio links that reached the board since boot, `voice_fail` the last step that failed on one, with its error and the number of the link it failed on (`voice_init/connect:-16@3`; `none`, or `never` if no audio link came at all), `fail_link` that link's type and interval in µs with the controller's SCO MTU (`esco/7500/60`; `none` without a failure or if they could not be read), the values the voice path checks a link against; in builds with them also the clip (`clip=<sha256>`, play state, frames sent, underruns, `played` frames of the clip handed out, `sched_gap` as `none`, `armed@<frame>`, `held@<frame>` or `done@<frame>`; `done` stays until the next play) and the A2DP sink; then `ver`, the release the firmware was built from (`0.1.0` for a build of the tag `v0.1.0` without changes, `dev` for any other build); last `fw`, the commit the firmware was built from as 12 hex digits, with `-dirty` if a tracked file differed from it, or `unknown` when the app is not tracked in the git repository it sits in (an archive), there is no commit, or git fails. |
+| `status` | One line: bond, link, hands-free connection, paging mode, audio link and tone settings, and what the audio link sent: `tx` packets the host reported sent, `fill` packets filled with silence for lack of audio, `nobuf` intervals without a free TX buffer, `tx_err` packets that failed to encode or to queue; `sco_seen` audio links that reached the board since boot, `voice_fail` the last step that failed on one, with its error and the number of the link it failed on (`voice_init/connect:-16@3`; `none`, or `never` if no audio link came at all), `fail_link` that link's type and interval in µs with the controller's SCO MTU (`esco/7500/60`; `none` without a failure or if they could not be read), the values the voice path checks a link against; in builds with them also the clip (`clip=<sha256>`, play state, frames sent, underruns, `played` frames of the clip handed out, `sched_gap` as `none`, `armed@<frame>`, `held@<frame>` or `done@<frame>`; `done` stays until the next play) and the A2DP sink; then `ver`, the release the firmware was built from (`0.1.0` for a build of the tag `v0.1.0` without changes, `dev` for any other build); last `fw`, the commit the firmware was built from as 12 hex digits, with `-dirty` if a tracked file differed from it, or `unknown` when the app is not tracked in the git repository it sits in (an archive), there is no commit, or git fails. |
 
 Opening the port does not reset the board when DTR and RTS are released in the right
 order, which `mic_serial.py` does; some terminal programs reset it.
@@ -135,7 +135,8 @@ The board can send a prepared recording, such as speech, instead of the tone.
 `scripts/clip.sh AUDIO_FILE` encodes it to mSBC frames on the Mac and writes them
 with esptool to `clip_partition`. The firmware and the bond stay as they are, and
 nothing is written when `status` already shows the same `clip=<sha256>`. The board
-sends the frames as they are, one per SCO interval, so a clip plays bit-exact.
+sends the frames as they are, one per 7.5 ms (in two halves on a 3.75 ms link), so a clip
+plays bit-exact.
 
 For this the board overlay changes the flash layout of the ESP32 DevKitC (4 MB): it drops
 the second image slot and the app CPU partitions, and gives the freed 2240 KiB from
@@ -234,9 +235,13 @@ in `app/src/reconnect_policy.c`, without Bluetooth calls, and covered by the uni
   rejected: the host has one connection object (`CONFIG_BT_MAX_CONN=1`) and the page
   holds it. With the Mac in reach the device's own page gets through instead.
 - The downlink (audio from the Mac) is discarded; there is no mSBC decoder on the device.
-- mSBC needs an eSCO link with 7.5 ms and at least 60 bytes per packet (HFP T2). If the
-  audio gateway falls back to T1 (3.75 ms, 30 bytes), the uplink stays silent and the
-  console says so; the device does not split a frame across packets. The Mac uses T2.
+- mSBC runs on an eSCO link with 7.5 ms and 60 bytes per packet (HFP T2), one packet per
+  interval, and on one with 3.75 ms and 30 bytes (HFP T1), where each 60-byte packet goes
+  out in two halves and the receiver finds it again by its H2 header; `tx` then counts
+  halves, and `fill` still counts packets. The Mac mostly opens T2 but sometimes T1. A link
+  that does not carry a whole fraction of a packet per interval, or whose MTU cannot hold
+  that part, leaves the uplink silent, with `voice_fail=voice_init/msbc_link` and the link
+  in `fail_link`.
 - The hands-free audio gateway role shares the voice setting code that was changed in the
   fork; it is neither built nor run here.
 - If the Mac closes only the hands-free connection and keeps the ACL link, nothing opens

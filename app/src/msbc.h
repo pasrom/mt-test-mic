@@ -12,6 +12,7 @@
 #ifndef ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_MSBC_H_
 #define ZEPHYR_SAMPLES_CLASSIC_HANDSFREE_MSBC_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,6 +23,32 @@
 
 /** PCM samples consumed per mSBC frame (7.5 ms at 16 kHz) */
 #define MSBC_PCM_SAMPLES 120U
+
+/** Number of SCO packets one mSBC packet is split into on a link that carries
+ *  pcm_samples samples per interval with an SCO MTU of mtu: 1 on a 7.5 ms
+ *  link (HFP T2), 2 on a 3.75 ms link (HFP T1). The H2 header lets the
+ *  receiver find the packet again.
+ *
+ *  @return The number of parts, or -EINVAL when the link does not carry a whole
+ *	    fraction of a packet per interval or the MTU cannot hold one part.
+ */
+int msbc_link_parts(uint32_t pcm_samples, uint32_t mtu);
+
+/** Send each packet in parts parts, as msbc_link_parts() gave them; 1 sends
+ *  whole packets. Drops the rest of a packet still in parts.
+ */
+void msbc_split_init(uint8_t parts);
+
+/** Whether parts of the last packet are still to be sent. */
+bool msbc_split_pending(void);
+
+/** buf ends with a packet just encoded: keep all but its first part for
+ *  msbc_split_next(), and leave that part in buf.
+ */
+void msbc_split_first(struct net_buf *buf);
+
+/** Append the next part of the packet to buf. */
+void msbc_split_next(struct net_buf *buf);
 
 /** Reset the encoder and the H2 sequence number. */
 void msbc_enc_init(void);

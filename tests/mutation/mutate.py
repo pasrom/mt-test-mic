@@ -343,6 +343,51 @@ MUTATIONS = [
         "\tif (err < 0) {\n\t\treturn err;\n\t}\n\n\t(void)net_buf_add",
         "\t(void)net_buf_add",
     ),
+    # msbc.c, link parts
+    (
+        "unit",
+        "msbc.c",
+        "if (pcm_samples == 0U || MSBC_PCM_SAMPLES % pcm_samples != 0U) {",
+        "if (pcm_samples == 0U) {",
+    ),
+    (
+        "unit",
+        "msbc.c",
+        "if (pcm_samples == 0U || MSBC_PCM_SAMPLES % pcm_samples != 0U) {",
+        "if (MSBC_PCM_SAMPLES % (pcm_samples | 1U) != 0U) {",
+    ),
+    (
+        "unit",
+        "msbc.c",
+        "if (MSBC_SCO_PKT_LEN % parts != 0U || mtu < MSBC_SCO_PKT_LEN / parts) {",
+        "if (mtu < MSBC_SCO_PKT_LEN / parts) {",
+    ),
+    (
+        "unit",
+        "msbc.c",
+        "if (MSBC_SCO_PKT_LEN % parts != 0U || mtu < MSBC_SCO_PKT_LEN / parts) {",
+        "if (MSBC_SCO_PKT_LEN % parts != 0U || mtu <= MSBC_SCO_PKT_LEN / parts) {",
+    ),
+    (
+        "unit",
+        "msbc.c",
+        "if (MSBC_SCO_PKT_LEN % parts != 0U || mtu < MSBC_SCO_PKT_LEN / parts) {",
+        "if (MSBC_SCO_PKT_LEN % parts != 0U || mtu < MSBC_SCO_PKT_LEN) {",
+    ),
+    ("unit", "msbc.c", "\treturn (int)parts;\n", "\treturn 1;\n"),
+    # msbc.c, split
+    ("unit", "msbc.c", "split_len = MSBC_SCO_PKT_LEN / parts;", "split_len = MSBC_SCO_PKT_LEN / 2U;"),
+    ("unit", "msbc.c", "\tsplit_rest_len = 0U;\n\tsplit_off = 0U;\n}", "\tsplit_off = 0U;\n}"),
+    ("unit", "msbc.c", "return split_off < split_rest_len;", "return split_off <= split_rest_len;"),
+    ("unit", "msbc.c", "\tsplit_off = 0U;\n\tif (split_rest_len > 0U) {", "\tif (split_rest_len > 0U) {"),
+    (
+        "unit",
+        "msbc.c",
+        "memcpy(split_rest, net_buf_remove_mem(buf, split_rest_len), split_rest_len);",
+        "(void)net_buf_remove_mem(buf, split_rest_len);",
+    ),
+    ("unit", "msbc.c", "net_buf_add_mem(buf, &split_rest[split_off], split_len);", "net_buf_add_mem(buf, split_rest, split_len);"),
+    ("unit", "msbc.c", "\tsplit_off += split_len;\n", ""),
     # msbc.c, prepared frames
     ("unit", "msbc.c", "pkt[MSBC_SCO_PKT_LEN - MSBC_PAD_LEN] = 0U;", ""),
     (

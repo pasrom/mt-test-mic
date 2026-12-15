@@ -96,6 +96,81 @@ ZTEST(msbc, test_roundtrip)
 	zassert_within(20.0 * log10(sqrt(sum / n) / 32768.0), -15.3, 0.5);
 }
 
+ZTEST(msbc, test_link_parts)
+{
+	/* HFP T2: 7.5 ms, one packet per interval. */
+	zassert_equal(msbc_link_parts(120, 60), 1);
+	zassert_equal(msbc_link_parts(120, 255), 1);
+	zassert_equal(msbc_link_parts(120, 59), -EINVAL);
+	/* HFP T1: 3.75 ms, half a packet per interval. */
+	zassert_equal(msbc_link_parts(60, 30), 2);
+	zassert_equal(msbc_link_parts(60, 255), 2);
+	zassert_equal(msbc_link_parts(60, 29), -EINVAL);
+	zassert_equal(msbc_link_parts(40, 20), 3);
+	/* Not a whole fraction of the packet's samples. */
+	zassert_equal(msbc_link_parts(0, 255), -EINVAL);
+	zassert_equal(msbc_link_parts(80, 255), -EINVAL);
+	zassert_equal(msbc_link_parts(240, 255), -EINVAL);
+	/* 8 parts of 120 samples, but 60 bytes do not split in 8. */
+	zassert_equal(msbc_link_parts(15, 255), -EINVAL);
+}
+
+/* A packet of the bytes 0 to 59, split into parts of part_len bytes. */
+static void check_split(uint8_t parts, uint32_t part_len)
+{
+	struct net_buf *buf = net_buf_alloc(&pkt_pool, K_NO_WAIT);
+	uint8_t pkt_bytes[MSBC_SCO_PKT_LEN];
+
+	zassert_not_null(buf);
+	for (size_t i = 0; i < sizeof(pkt_bytes); i++) {
+		pkt_bytes[i] = (uint8_t)i;
+	}
+
+	msbc_split_init(parts);
+	zassert_false(msbc_split_pending());
+	/* Two packets: the second one starts over. */
+	for (int pkt = 0; pkt < 2; pkt++) {
+		net_buf_reset(buf);
+		net_buf_add_mem(buf, pkt_bytes, sizeof(pkt_bytes));
+		msbc_split_first(buf);
+		for (uint32_t off = 0; off < MSBC_SCO_PKT_LEN; off += part_len) {
+			zassert_equal(buf->len, part_len, "packet %d part at %u", pkt, off);
+			zassert_mem_equal(buf->data, &pkt_bytes[off], part_len,
+					  "packet %d part at %u", pkt, off);
+			zassert_equal(msbc_split_pending(), off + part_len < MSBC_SCO_PKT_LEN,
+				      "packet %d part at %u", pkt, off);
+			if (msbc_split_pending()) {
+				net_buf_reset(buf);
+				msbc_split_next(buf);
+			}
+		}
+	}
+	net_buf_unref(buf);
+}
+
+ZTEST(msbc, test_split)
+{
+	check_split(1, 60);
+	check_split(2, 30);
+	check_split(3, 20);
+}
+
+ZTEST(msbc, test_split_init_drops_a_packet_in_parts)
+{
+	struct net_buf *buf = net_buf_alloc(&pkt_pool, K_NO_WAIT);
+
+	zassert_not_null(buf);
+	msbc_split_init(2);
+	(void)net_buf_add(buf, MSBC_SCO_PKT_LEN);
+	msbc_split_first(buf);
+	zassert_true(msbc_split_pending());
+	msbc_split_init(2);
+	zassert_false(msbc_split_pending());
+	net_buf_unref(buf);
+	/* Whole packets again for the tests after this one. */
+	msbc_split_init(1);
+}
+
 ZTEST(msbc, test_encode_buf_appends_packet)
 {
 	struct net_buf *buf = net_buf_alloc(&pkt_pool, K_NO_WAIT);

@@ -34,6 +34,9 @@ static struct bt_sco_stream voice_stream;
 static uint8_t selected_codec_id;
 static voice_rx_cb_t rx_cb;
 static uint8_t sco_mtu;
+/* Audio bytes one new packet takes: one interval's for CVSD, a whole mSBC
+ * frame's for mSBC, also on a link that sends it in parts.
+ */
 static uint32_t pcm_len;
 static uint32_t pcm_samples;
 static uint32_t sco_trans_interval; /* Unit is us */
@@ -68,6 +71,11 @@ RING_BUF_DECLARE(sco_rx_ringbuf, (CONFIG_BT_SCO_RX_BUF_COUNT + 1) * BT_SCO_SDU_S
 
 RING_BUF_DECLARE(raw_rx_ringbuf, (CONFIG_BT_SCO_RX_BUF_COUNT + 1) * BLOCK_SIZE);
 RING_BUF_DECLARE(raw_tx_ringbuf, (CONFIG_VOICE_BUFFERS + 1) * BLOCK_SIZE);
+
+#if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
+/* The TX thread's buffer holds a whole mSBC frame's audio. */
+BUILD_ASSERT(BLOCK_SIZE >= MSBC_PCM_SAMPLES * MAX_SAMPLE_BIT_WIDTH / 8);
+#endif
 
 static K_SEM_DEFINE(voice_tx_sem, 0, (CONFIG_VOICE_BUFFERS + 1) * BLOCK_SIZE);
 static K_SEM_DEFINE(voice_rx_sem, 0, (CONFIG_BT_SCO_RX_BUF_COUNT + 1) * BLOCK_SIZE);
@@ -189,6 +197,41 @@ static void cvsd_encode(struct net_buf *buf, const uint8_t *data, uint32_t len)
 	net_buf_add_mem(buf, data, len);
 }
 
+/* pcm_len bytes of audio from the TX ring buffer, through temp where they
+ * wrap, or silence in temp when there are fewer: returns true for silence.
+ * The caller consumes them once they are encoded.
+ */
+static bool pcm_take(uint8_t *temp, uint8_t **data)
+{
+	uint32_t len;
+	bool silence = false;
+
+	k_mutex_lock(&voice_tx_mutex, K_FOREVER);
+	len = ring_buf_size_get(&raw_tx_ringbuf);
+	if (len < pcm_len) {
+		silence = true;
+		atomic_inc(&tx_fill);
+	}
+
+	if (!silence) {
+		len = ring_buf_get_ptr(&raw_tx_ringbuf, data, 0);
+		if (len < pcm_len) {
+			uint32_t offset = len;
+
+			memcpy(&temp[0], *data, len);
+			len = ring_buf_get_ptr(&raw_tx_ringbuf, data, offset);
+			memcpy(&temp[offset], *data, pcm_len - offset);
+			*data = temp;
+		}
+	} else {
+		memset(temp, 0, pcm_len);
+		*data = temp;
+	}
+	k_mutex_unlock(&voice_tx_mutex);
+
+	return silence;
+}
+
 static void voice_tx_task(void *p1, void *p2, void *p3)
 {
 	struct net_buf *tx_buf = NULL;
@@ -201,17 +244,20 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 	int64_t delta_time;
 	bool is_silence_data = false;
 	static uint8_t temp_buffer[BLOCK_SIZE];
+	/* What the mSBC uplink sends, kept over the parts of its packet; a
+	 * clip frame is counted once the last part was sent.
+	 */
+	enum uplink_src src = UPLINK_SRC_TONE;
+	uint32_t gen = 0U;
 
 	ARG_UNUSED(p1);
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 
 	while (true) {
-		/* What the mSBC uplink sends this interval; a clip frame is
-		 * counted once it was sent.
-		 */
-		enum uplink_src src = UPLINK_SRC_TONE;
-		uint32_t gen = 0U;
+		/* A new packet takes audio; the later parts of one do not. */
+		bool fresh = true;
+		bool pkt_done = true;
 
 		(void)k_sem_take(&voice_tx_sem, timeout);
 
@@ -268,34 +314,22 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 			timeout = K_NSEC((sco_trans_interval - delta_time) * 1000);
 		}
 
-		k_mutex_lock(&voice_tx_mutex, K_FOREVER);
-		len = ring_buf_size_get(&raw_tx_ringbuf);
-		if (len < pcm_len) {
-			is_silence_data = true;
-			atomic_inc(&tx_fill);
+#if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
+		fresh = selected_codec_id != BT_HFP_HF_CODEC_MSBC || !msbc_split_pending();
+#endif
+		if (fresh) {
+			src = UPLINK_SRC_TONE;
+			gen = 0U;
+			is_silence_data = pcm_take(temp_buffer, &data);
 		}
-
-		if (!is_silence_data) {
-			len = ring_buf_get_ptr(&raw_tx_ringbuf, &data, 0);
-			if (len < pcm_len) {
-				uint32_t offset = len;
-
-				memcpy(&temp_buffer[0], data, len);
-				len = ring_buf_get_ptr(&raw_tx_ringbuf, &data, offset);
-				memcpy(&temp_buffer[offset], data, pcm_len - offset);
-				data = temp_buffer;
-			}
-		} else {
-			memset(temp_buffer, 0, pcm_len);
-			data = temp_buffer;
-		}
-		k_mutex_unlock(&voice_tx_mutex);
 
 		if (selected_codec_id == BT_HFP_HF_CODEC_CVSD) {
 			cvsd_encode(tx_buf, data, pcm_len);
 		}
 #if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
-		if (selected_codec_id == BT_HFP_HF_CODEC_MSBC) {
+		if (selected_codec_id == BT_HFP_HF_CODEC_MSBC && !fresh) {
+			msbc_split_next(tx_buf);
+		} else if (selected_codec_id == BT_HFP_HF_CODEC_MSBC) {
 			static uint8_t frame[MSBC_SBC_FRAME_LEN];
 			struct tone_cfg tone;
 
@@ -316,11 +350,15 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 			if (err < 0) {
 				atomic_inc(&tx_err);
 				printk("mSBC encode failed: %d\n", err);
+			} else {
+				/* The first part goes now, the rest in the next intervals. */
+				msbc_split_first(tx_buf);
 			}
 		}
+		pkt_done = !msbc_split_pending();
 #endif
 
-		if (!is_silence_data) {
+		if (fresh && !is_silence_data) {
 			k_mutex_lock(&voice_tx_mutex, K_FOREVER);
 			ring_buf_consume(&raw_tx_ringbuf, pcm_len);
 			k_mutex_unlock(&voice_tx_mutex);
@@ -335,7 +373,9 @@ static void voice_tx_task(void *p1, void *p2, void *p3)
 				atomic_inc(&tx_err);
 				net_buf_unref(tx_buf);
 				printk("Failed to send SCO data: %d\n", err);
-			} else if (src == UPLINK_SRC_FRAME) {
+				/* A clip frame with a part lost does not count as sent. */
+				src = UPLINK_SRC_TONE;
+			} else if (src == UPLINK_SRC_FRAME && pkt_done) {
 				uplink_sent(gen);
 			}
 		}
@@ -458,12 +498,18 @@ int voice_init(struct bt_conn *sco_conn, uint8_t air_mode, uint8_t codec_id)
 	 */
 #if defined(CONFIG_APP_HFP_HF_MSBC_OVER_HCI)
 	if (codec_id == BT_HFP_HF_CODEC_MSBC) {
-		/* One 60-byte mSBC packet carries 120 samples, so it only fits a 7.5 ms link. */
-		if (pcm_samples != MSBC_PCM_SAMPLES || sco_mtu < MSBC_SCO_PKT_LEN) {
-			printk("mSBC needs a 7.5 ms link and MTU >= %u (%u samples, MTU %u)\n",
-			       MSBC_SCO_PKT_LEN, pcm_samples, sco_mtu);
-			return init_failed("msbc_link", -EINVAL);
+		/* One 60-byte mSBC packet carries 120 samples: whole on a 7.5 ms
+		 * link, in halves on a 3.75 ms one.
+		 */
+		err = msbc_link_parts(pcm_samples, sco_mtu);
+		if (err < 0) {
+			printk("mSBC needs %u samples per interval or a whole fraction, "
+			       "and MTU >= that part of %u bytes (%u samples, MTU %u)\n",
+			       MSBC_PCM_SAMPLES, MSBC_SCO_PKT_LEN, pcm_samples, sco_mtu);
+			return init_failed("msbc_link", err);
 		}
+		msbc_split_init((uint8_t)err);
+		pcm_len = MSBC_PCM_SAMPLES * MAX_SAMPLE_BIT_WIDTH / 8;
 		msbc_enc_init();
 		uplink_sco_started();
 	} else

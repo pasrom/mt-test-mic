@@ -32,6 +32,55 @@ static uint8_t msbc_seq;
 /* H2 second byte: the two sequence bits, each doubled, cycle 00, 01, 10, 11. */
 static const uint8_t msbc_h2_sn[] = {0x08U, 0x38U, 0xC8U, 0xF8U};
 
+int msbc_link_parts(uint32_t pcm_samples, uint32_t mtu)
+{
+	uint32_t parts;
+
+	if (pcm_samples == 0U || MSBC_PCM_SAMPLES % pcm_samples != 0U) {
+		return -EINVAL;
+	}
+
+	parts = MSBC_PCM_SAMPLES / pcm_samples;
+	if (MSBC_SCO_PKT_LEN % parts != 0U || mtu < MSBC_SCO_PKT_LEN / parts) {
+		return -EINVAL;
+	}
+
+	return (int)parts;
+}
+
+/* The bytes of a part, and the rest of the packet with what of it was sent. */
+static uint8_t split_len = MSBC_SCO_PKT_LEN;
+static uint8_t split_rest[MSBC_SCO_PKT_LEN];
+static uint8_t split_rest_len;
+static uint8_t split_off;
+
+void msbc_split_init(uint8_t parts)
+{
+	split_len = MSBC_SCO_PKT_LEN / parts;
+	split_rest_len = 0U;
+	split_off = 0U;
+}
+
+bool msbc_split_pending(void)
+{
+	return split_off < split_rest_len;
+}
+
+void msbc_split_first(struct net_buf *buf)
+{
+	split_rest_len = MSBC_SCO_PKT_LEN - split_len;
+	split_off = 0U;
+	if (split_rest_len > 0U) {
+		memcpy(split_rest, net_buf_remove_mem(buf, split_rest_len), split_rest_len);
+	}
+}
+
+void msbc_split_next(struct net_buf *buf)
+{
+	net_buf_add_mem(buf, &split_rest[split_off], split_len);
+	split_off += split_len;
+}
+
 void msbc_enc_init(void)
 {
 	memset(&enc_params, 0, sizeof(enc_params));
